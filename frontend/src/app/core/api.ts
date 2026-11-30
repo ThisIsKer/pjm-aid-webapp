@@ -79,12 +79,12 @@ export class Api {
     return firstValueFrom(this.http.delete<{ deleted: number }>(`/api/projects/${encodeURIComponent(projectId)}/autotodos`));
   }
 
-  worklogProposal(date: string) {
-    return firstValueFrom(this.http.get<WorklogProposal>(`/api/worklog?date=${date}`));
+  worklogProposal(date: string, scope: 'day' | 'week' = 'day') {
+    return firstValueFrom(this.http.get<WorklogProposal>(`/api/worklog?date=${date}&scope=${scope}`));
   }
 
-  logWork(date: string, entries: { key: string; hours: number; comment?: string }[]) {
-    return firstValueFrom(this.http.post<{ results: { key: string; hours: number; ok: boolean; error?: string }[]; loggedHours: number }>(
+  logWork(date: string, entries: { key: string; hours: number; comment?: string; date?: string }[]) {
+    return firstValueFrom(this.http.post<{ results: { key: string; date: string; hours: number; ok: boolean; error?: string }[]; loggedHours: number }>(
       '/api/worklog', { date, entries }));
   }
 

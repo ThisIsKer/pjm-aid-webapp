@@ -9,6 +9,7 @@ import { exportRegistry } from './registry.ts';
 import { seedIfEmpty, syncDocTemplate } from './seed.ts';
 import { importSnapshotIfPresent } from './snapshot.ts';
 import { apiRouter } from './routes.ts';
+import { startVoiceWatchdog, voiceRouter } from './voice.ts';
 import { watchLocalSharePoint } from './localsp.ts';
 import { generateAutoTodos, loadAutoTodoRules } from './autotodo.ts';
 
@@ -53,13 +54,17 @@ fs.watch(path.dirname(config.snapshotFile), (_event, filename) => {
 // SharePoint "Progetti Clienti" synced by OneDrive on this PC: read file names/dates, follow changes.
 const sharepoint = watchLocalSharePoint(db, () => exportRegistry(db));
 
+// Voice listening: always off at start; stops itself (and the whisper server) when the page goes quiet.
+startVoiceWatchdog(db);
+
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 // Keep data/registry.json (read by Claude) in step with every change made through the API.
 app.use('/api', (req, res, next) => {
-  if (req.method !== 'GET') res.on('finish', () => res.statusCode < 400 && exportRegistry(db));
+  if (req.method !== 'GET' && !req.path.startsWith('/voice')) res.on('finish', () => res.statusCode < 400 && exportRegistry(db));
   next();
 });
+app.use('/api/voice', voiceRouter(db));
 app.use('/api', apiRouter(db, sharepoint));
 
 // Production mode: serve the built Angular app from the same port.

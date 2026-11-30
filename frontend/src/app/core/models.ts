@@ -201,11 +201,14 @@ export interface TodoTask {
   autoTitles?: Record<string, string> | null;
 }
 
-export interface WorklogProposal {
-  date: string; connected: boolean; via: 'tempo' | 'jira' | null; warning: string | null; loggedDayHours: number | null;
-  capacityHours: number; meetingHours: number; availableHours: number;
+export interface WorklogDay {
+  date: string; capacityHours: number; meetingHours: number; availableHours: number; loggedDayHours: number | null;
   items: { key: string; title: string; project: string | null; url: string | null; plannedHours: number | null;
     remainingHours: number | null; loggedHours: number | null; proposedHours: number; overdue: boolean }[];
+}
+export interface WorklogProposal {
+  scope: 'day' | 'week'; from: string; to: string; connected: boolean; via: 'tempo' | 'jira' | null; warning: string | null;
+  days: WorklogDay[];
 }
 export interface JiraStatus {
   site: string; email: string | null; hasToken: boolean; connected: boolean; displayName: string | null;
@@ -268,7 +271,7 @@ export interface SecretaryJob {
 
 export interface SecretaryOverview {
   available: boolean; ledgerDir?: string; today: string; horizon: string; days: number;
-  lastRun: { mail?: string; teams?: string; docs?: string; recap?: string };
+  lastRun: { mail?: string; teams?: string; voice?: string; docs?: string; recap?: string };
   kpis: { onMe: number; needsReply: number; waiting: number; proposals: number; approved: number; risks: number; unassigned: number };
   onMe: SecEntry[]; waiting: SecEntry[]; openPoints: SecEntry[]; risks: SecEntry[]; dates: SecEntry[]; decisions: SecEntry[];
   docChanges: SecDocChange[]; proposals: SecProposal[]; unassigned: SecEntry[];
@@ -289,3 +292,11 @@ export interface SecRecap {
 
 export interface SecEvent { at: string; kind: string; projectId: string; projectName: string | null; appProjectId: string | null; ref?: string; text: string; link: string | null }
 export interface SecRunReport { file: string; mode: string | null; at: string | null; fromApp: boolean; text: string }
+
+export interface VoiceSettings { enabled: boolean; language: string; exe: string; model: string; threads: number; url: string }
+export interface VoiceStatus extends VoiceSettings {
+  listening: boolean; stoppedReason: string | null; server: 'stopped' | 'starting' | 'ready' | 'error'; serverError: string | null;
+  exeFound: string | null; modelFound: string | null; defaultsDir: string; port: number; today: number;
+  lastText: string | null; lastAt: string | null; voiceDir: string;
+}
+export interface VoiceLine { index: number; time: string; text: string }

@@ -532,3 +532,18 @@ select.sec-side-select { width: 100%; text-transform: capitalize; }
   .sec-side { max-height: 80vh; }
 }
 @media (prefers-reduced-motion: reduce) { .panel.flash { transition: none; } }
+.worklog-dialog .wl-pick { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.worklog-dialog .wl-bulk { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.worklog-table tr.wl-day td { background: var(--surface-2, rgba(127, 127, 127, .08)); padding-top: 8px; padding-bottom: 6px; }
+.worklog-table .wl-over { color: var(--amber-text); }
+
+/* Voice listening: rail microphone and the Secretary "Listening" tab */
+.rail-btn.mic.on { background: #c62828; color: #fff; }
+.rail-btn.mic.on:not(.warn):not(.err) { animation: mic-pulse 2.4s ease-in-out infinite; }
+.rail-btn.mic.on.speaking { box-shadow: 0 0 0 3px rgba(229, 57, 53, .45); }
+.rail-btn.mic.on.warn { background: #b26a00; }
+.rail-btn.mic.on.err { background: none; color: #ff6b6b; outline: 2px solid #ff6b6b; outline-offset: -2px; }
+@keyframes mic-pulse { 50% { opacity: .7; } }
+.voice-lines .time { flex-basis: 58px; }
+.voice-lines .what { flex: 1; }
+.voice-lines .link { flex-shrink: 0; align-self: flex-start; }

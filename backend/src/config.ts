@@ -17,5 +17,8 @@ export const config = {
   /** PJM secretary ledger (written only by tools/secretary/ledger.mjs) and the tool itself. */
   ledgerDir: process.env['PJM_LEDGER_ROOT'] ?? path.join(dataDir, 'ledger'),
   ledgerTool: path.join(root, 'tools', 'secretary', 'ledger.mjs'),
+  /** Voice listening: transcripts (text only, read by the secretary) and the local whisper.cpp server port. */
+  voiceDir: path.join(dataDir, 'voice'),
+  whisperPort: Number(process.env['PJM_WHISPER_PORT'] ?? 4311),
   frontendDist: path.join(root, 'frontend', 'dist', 'frontend', 'browser'),
 };

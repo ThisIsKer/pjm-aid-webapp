@@ -220,10 +220,14 @@ On the **project page**: *Create automatic to-dos* runs the rules for that proje
 existing ones — and *Delete automatic to-dos (n)* deletes all of them (completed too); deleted ones are not re-created
 by the hourly run. The same two buttons are on each row of the **Projects** page (column *Automatic to-dos*).
 
-**Jira work log** — `backend/src/jira.ts`, `shared/worklog-dialog.ts`. *Log hours* on the dashboard's day view opens a
-dialog with the day's Jira activities (date selectable). Proposed hours = the hours planned for the day on each issue
-(as in the day plan), net of what is already logged on that issue that day; the total turns amber when it exceeds the
-working day minus meetings. Each row can be unticked, changed (quarter hours) and given a description;
+**Jira work log** — `backend/src/jira.ts`, `shared/worklog-dialog.ts`. *Log hours* on the dashboard's day view (or
+*Log the week* on the week view) opens a dialog with a Day / Week switch (remembered in the browser) and a date:
+**Day** = that day's Jira activities from the day plan; **Week** = Monday–Friday of that date's week from the week
+plan (burn-down), grouped by day with each day's selected hours vs available. Proposed hours = the hours planned for
+that day on each issue, net of what is already logged on that issue that day; totals turn amber when they exceed the
+working day minus meetings (and what is already logged). *Select all / Deselect all* (and the header checkbox) act on
+every row not logged yet, the checkbox on a day row on that day; hours are kept when deselecting. Each row can be
+unticked, changed (quarter hours) and given a description;
 *Log in Jira* writes one work log per issue, results show per row (✓ / error), each call is kept in `worklog_entries`
 and the local remaining estimate drops right away (the next sync brings Jira's figure).
 - **Through Tempo** (when a Tempo API token is saved): `POST https://api.tempo.io/4/worklogs` with the issue's numeric
@@ -281,6 +285,31 @@ The dashboard shows a *Waiting on me (secretary)* KPI when a ledger exists, and 
 **`data/registry.json`** — written by the backend after every import and every change made in the UI; the skill
 stages it to know projects, current phases, SharePoint folders, the checklist with `required` flags, open mail
 threads and the last sync time.
+
+## 5c. Voice listening
+
+Optional, off by default (**Settings → Voice listening**). The feature switch shows a microphone button in the left
+rail and a *Listening* tab on the Secretary page; **listening** itself is a second switch (the mic button), kept by the
+backend and **always off after a backend restart**. `backend/src/voice.ts`, `frontend/src/app/core/voice.ts`:
+
+- **Capture (browser):** while listening is on, one tab of the app (Web Locks) opens the microphone; an AudioWorklet
+  feeds an energy-based speech detector (adaptive noise floor, 0.4 s pre-roll, ends after 0.9 s of silence, max 28 s);
+  each speech segment is resampled to 16 kHz mono WAV and posted to `/api/voice/segments`. Nothing is recorded
+  between segments. After a page reload the browser may suspend audio until the first click (amber mic).
+- **Transcription (backend):** a local **whisper.cpp server** (`tools/whisper/bin/whisper-server.exe` + the newest
+  `tools/whisper/models/*.bin`, installed by `tools/windows/install-whisper.ps1`; paths, threads and language in
+  Settings) is **spawned when listening goes on and killed when it goes off**, on `127.0.0.1:4311`
+  (`PJM_WHISPER_PORT`). An already running server can be used instead (`voice.url`). Known Whisper hallucinations
+  (subtitle credits, "thanks for watching", bare "grazie") and bracketed noise tags are dropped.
+- **Storage:** text only, appended to `data/voice/YYYY-MM-DD.md` as `- HH:MM:SS text` (local time). Audio never touches
+  the disk. Lines can be deleted from the Secretary *Listening* tab.
+- **Safety stop:** without segments or heartbeats for 3 minutes (tab closed, PC asleep) listening switches itself off
+  and the whisper server is stopped. `stop-pjm.ps1` also stops a whisper server left on port 4311.
+- **Secretary:** `ledger.mjs voice` prints the lines since `lastRun.voice`; the pjm-secretary ingest turns them into
+  items with source `{ kind: "voice", ref: "<date> <time>" }` and advances `lastRun.voice`.
+
+Settings live in `app_settings` (`voice.enabled`, `voice.language`, `voice.exe`, `voice.model`, `voice.threads`,
+`voice.url`); voice API calls don't trigger the registry export.
 
 ## 6. Database schema (v14)
 
@@ -350,8 +379,8 @@ Full example: `docs/examples/snapshot.example.json`.
 | GET/PUT | `/settings/autotodo` · POST `/todo/auto/run` | automatic to-dos: `{ enabled }` + rules · run now → `{ created, moved }` |
 | POST/DELETE | `/projects/:id/autotodos` | create the project's automatic to-dos now → `{ created }` / delete them all → `{ deleted }` |
 | GET/PUT | `/settings/jira` | Jira work log: `{ site, email, hasToken, connected, displayName, hasTempoToken, tempoConnected }` / save `{ email?, token?, tempoToken?, site? }` and verify, or `{ clear: true }` · `{ clearTempo: true }` |
-| GET | `/worklog?date=` | the day's Jira activities with planned, already logged and proposed hours; `via` tempo / jira, hours already logged that day |
-| POST | `/worklog` | `{ date, entries: [{ key, hours, comment? }] }` → one Jira work log each → `{ results: [{ key, hours, ok, error? }], loggedHours }` |
+| GET | `/worklog?date=&scope=day\|week` | Jira activities per day (one day, or Mon–Fri) with planned, already logged and proposed hours; `via` tempo / jira, hours already logged per day |
+| POST | `/worklog` | `{ date, entries: [{ key, hours, comment?, date? }] }` (entry date for week logging) → one work log each → `{ results: [{ key, date, hours, ok, error? }], loggedHours }` |
 | PATCH/DELETE | `/todo/:id` | edit `{ title?, dueDate?, notes?, importance?, projectId?, completed? }` / delete |
 | POST | `/sync/import?force=true` | import the snapshot now |
 | GET | `/sync/runs` | last 20 imports with counts and warnings |
@@ -363,6 +392,11 @@ Full example: `docs/examples/snapshot.example.json`.
 | GET | `/secretary/recap?date=` · `/secretary/events?date=` · `/secretary/runs` | an end-of-day recap (default latest) · a day's events · run reports + the app's last 10 runs |
 | POST | `/secretary/items/:id/close` | `{ reason? }` → closes the item through `ledger.mjs apply` |
 | PATCH | `/secretary/proposals/:id` | `{ status: approved \| rejected \| pending, note? }` → records the decision through `ledger.mjs apply` (409 if already applied/rejected) |
+| GET | `/voice/status` | voice listening: settings, `listening`, whisper server state/error, exe/model found, lines today |
+| PUT | `/voice/settings` | `{ enabled?, language?, exe?, model?, threads?, url? }` (restarts the whisper server if listening) |
+| POST | `/voice/listen` · `/voice/heartbeat` | `{ on }` start (spawns whisper) / stop (kills it) · keep-alive from the capturing tab → `{ listening }` |
+| POST | `/voice/segments` | body `audio/wav` (16 kHz mono), header `X-Voice-Start` → `{ text }` (null when dropped); 409 when not listening |
+| GET/DELETE | `/voice/transcripts?date=` · `/voice/transcripts/:date/:index?time=` | a day's lines / delete one line |
 | POST | `/secretary/run` · GET `/secretary/jobs/current` | `{ mode: ingest \| recap, lang }` — run the pjm-secretary skill headless (409 if one is running) · running or last run |
 
 ## 9. Claude integration
@@ -423,4 +457,5 @@ Full example: `docs/examples/snapshot.example.json`.
 | 4m | Automatic to-do buttons on each project row; Jira work log with a personal API token | ✅ |
 | 4n | Work log through Tempo (Tempo API token): Tempo-native entries, already-logged hours from the Tempo timesheet | ✅ |
 | 4o | Secretary page over the pjm-secretary ledger (waiting on me / others, risks, dates, decisions, proposals, recap, runs); actions through `ledger.mjs apply`; runs from the app; MCP tools | ✅ |
+| 4p | Work log: select / deselect all (and per day), whole-week logging | ✅ |
 | 5 | Weekday-morning scheduled sync (daily Jira + mail + calendar, Monday + docs) | at the end |

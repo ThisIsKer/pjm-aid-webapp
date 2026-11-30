@@ -417,15 +417,17 @@ export function apiRouter(db: DatabaseSync, sharepoint?: { rescan: () => void })
   const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
   r.get('/worklog', async (req, res) => {
     try {
-      res.json(await worklogProposal(db, isDate(req.query['date']) ? req.query['date'] : isoToday()));
+      res.json(await worklogProposal(db, isDate(req.query['date']) ? req.query['date'] : isoToday(),
+        req.query['scope'] === 'week' ? 'week' : 'day'));
     } catch (err) {
       fail(res, err);
     }
   });
   r.post('/worklog', async (req, res) => {
-    const b = req.body as { date?: string; entries?: { key: string; hours: number; comment?: string }[] };
+    const b = req.body as { date?: string; entries?: { key: string; hours: number; comment?: string; date?: string }[] };
     if (!isDate(b.date) || !Array.isArray(b.entries)) return res.status(400).json({ error: 'date and entries are required' });
-    const entries = b.entries.filter((e) => typeof e.key === 'string' && /^[A-Z][A-Z0-9]+-\d+$/.test(e.key) && e.hours > 0 && e.hours <= 24);
+    const entries = b.entries.filter((e) => typeof e.key === 'string' && /^[A-Z][A-Z0-9]+-\d+$/.test(e.key) && e.hours > 0 && e.hours <= 24
+      && (e.date === undefined || isDate(e.date)));
     try {
       res.json(await logWork(db, b.date, entries));
     } catch (err) {

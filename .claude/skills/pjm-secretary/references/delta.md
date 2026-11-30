@@ -43,9 +43,10 @@ Do not write `webLink`/`uri` for mail (derived from the message id). Dates `YYYY
 - `assignment.method`: `rule` (matched rules.json: domain, keyword, person), `registry` (matched registry client/topic),
   `judgement` (your own reading), `manual` (Sebastiano said so); `confidence`: high | medium | low.
 - `source` of an item: `{ "threadKey" }` = newest message of that thread; add `"at"` to point at a specific
-  message. Non-mail sources: `{ "kind": "confluence|sharepoint|jira|meeting|manual", "ref", "at", "from" }`.
+  message. Non-mail sources: `{ "kind": "confluence|sharepoint|jira|meeting|voice|manual", "ref", "at", "from" }`.
+  Voice: `ref` = `"<YYYY-MM-DD> <HH:MM:SS>"` of the transcript line, `at` = that time with offset, `from` = `"voce"`.
 - `ref` (any short string) lets later ops in the same delta point at an item you open in it.
 - Item fields: `type`, `text` (≤500, source language), optional `owner`, `counterpart`, `due`, `eventDate`,
   `language`, `details` `{system, objects[], values[]}`. `update` may also set `"reopen": true`.
 - `projects`: only for projects new to the ledger (name, client) or to refresh `summary` (≤5 sentences).
-- `run.lastRun`: set `mail`/`teams` to the window end; `docs`/`recap` only in the recap run.
+- `run.lastRun`: set `mail`/`teams` to the window end, `voice` to the `to` printed by `L voice` (when you ran it); `docs`/`recap` only in the recap run.

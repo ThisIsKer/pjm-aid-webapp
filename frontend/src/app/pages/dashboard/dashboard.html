@@ -31,7 +31,7 @@
             <h2>{{ p.isToday ? ('today.title' | t) : ('today.titleFor' | t: { d: (p.day | date: 'EEEE d/MM' : undefined : i18n.locale()) }) }}</h2>
             <div class="head-right">
               <span class="small muted">{{ 'today.load' | t: { a: p.activityHours, m: p.meetingHours, c: p.capacityHours } }}</span>
-              <button class="small" (click)="worklog.open()" [title]="'wl.title' | t">{{ 'wl.button' | t }}</button>
+              <button class="small" (click)="worklog.open('day')" [title]="'wl.title' | t">{{ 'wl.button' | t }}</button>
               <ng-container *ngTemplateOutlet="viewToggle" />
             </div>
           </div>
@@ -81,7 +81,10 @@
       } @else {
         <div class="card-head">
           <h2>{{ 'week.title' | t }}</h2>
-          <ng-container *ngTemplateOutlet="viewToggle" />
+          <div class="head-right">
+            <button class="small" (click)="worklog.open('week')" [title]="'wl.title' | t">{{ 'wl.buttonWeek' | t }}</button>
+            <ng-container *ngTemplateOutlet="viewToggle" />
+          </div>
         </div>
         @if (week.value(); as w) {
           <div class="small muted week-summary">{{ w.from | date: 'EEE d/MM' : undefined : i18n.locale() }} – {{ w.to | date: 'EEE d/MM' : undefined : i18n.locale() }}

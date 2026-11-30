@@ -5,6 +5,8 @@ dist/
 .env
 .env.*
 data/ledger/
+# whisper.cpp binaries and models for voice listening (tools/windows/install-whisper.ps1)
+tools/whisper/
 
 # Local data: real project registry, database and Claude snapshots stay on this machine
 data/*

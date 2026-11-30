@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { dayPlan } from './today.ts';
+import { addDays } from './flags.ts';
+import { dayPlan, weekPlan } from './today.ts';
 
 /**
  * Jira work log. Hours are written through **Tempo** (api.tempo.io, personal Tempo API token) when a Tempo token is
@@ -86,10 +87,10 @@ function tempo<T>(s: Settings, path: string, init?: { method?: string; body?: un
   return request<T>(`${s.tempoBase}${path}`, `Bearer ${s.tempoToken}`, 'Tempo', init);
 }
 
-/** My Tempo work logs of a day. */
-const tempoDay = (s: Settings, date: string) =>
-  tempo<{ results: { issue: { id: number }; timeSpentSeconds: number }[] }>(
-    s, `/worklogs/user/${encodeURIComponent(s.accountId!)}?from=${date}&to=${date}&limit=1000`);
+/** My Tempo work logs between two days (inclusive). */
+const tempoRange = (s: Settings, from: string, to: string) =>
+  tempo<{ results: { issue: { id: number }; startDate: string; timeSpentSeconds: number }[] }>(
+    s, `/worklogs/user/${encodeURIComponent(s.accountId!)}?from=${from}&to=${to}&limit=1000`);
 
 /**
  * Saves e-mail / tokens and checks them: Jira with /myself, Tempo by reading my work logs of today.
@@ -116,7 +117,8 @@ export async function saveJiraSettings(db: DatabaseSync,
   const s = settings(db);
   if (s.tempoToken) {
     try {
-      await tempoDay(s, new Date().toLocaleDateString('sv-SE'));
+      const today = new Date().toLocaleDateString('sv-SE');
+      await tempoRange(s, today, today);
       put(db, 'tempo.ok', '1');
     } catch (err) {
       put(db, 'tempo.ok', null);
@@ -129,7 +131,6 @@ export async function saveJiraSettings(db: DatabaseSync,
 // ---------- helpers ----------
 
 const round = (h: number) => Math.round(h * 4) / 4;
-const hours = (sec: number) => Math.round((sec / 3600) * 100) / 100;
 
 /** Numeric id and remaining estimate (seconds) of issues, by key. */
 async function issueInfo(s: Settings, keys: string[]) {
@@ -143,12 +144,12 @@ async function issueInfo(s: Settings, keys: string[]) {
   return out;
 }
 
-/** Local midnight → next midnight of a day, as epoch ms (Jira's startedAfter / startedBefore). */
-function dayRange(date: string) {
-  const from = new Date(`${date}T00:00:00`);
-  const to = new Date(from);
-  to.setDate(to.getDate() + 1);
-  return { from: from.getTime(), to: to.getTime() };
+/** Local midnight of `from` → midnight after `to`, as epoch ms (Jira's startedAfter / startedBefore). */
+function msRange(from: string, to: string) {
+  const a = new Date(`${from}T00:00:00`);
+  const b = new Date(`${to}T00:00:00`);
+  b.setDate(b.getDate() + 1);
+  return { from: a.getTime(), to: b.getTime() };
 }
 
 /** "2026-11-18T09:00:00.000+0100" in local time, as Jira wants it. */
@@ -161,85 +162,119 @@ function started(date: string) {
   return `${date}T09:00:00.000${sign}${hh}${mm}`;
 }
 
-/** Jira-only mode: hours I logged on an issue that day (logs made in Tempo are invisible here). */
-async function jiraLoggedOn(s: Settings, key: string, date: string): Promise<number> {
-  const { from, to } = dayRange(date);
-  const r = await jira<{ worklogs: { author?: { accountId?: string }; timeSpentSeconds: number }[] }>(
-    s, `/rest/api/3/issue/${encodeURIComponent(key)}/worklog?startedAfter=${from}&startedBefore=${to}&maxResults=100`);
-  return hours(r.worklogs.filter((w) => w.author?.accountId === s.accountId).reduce((n, w) => n + w.timeSpentSeconds, 0));
+/** Monday of the week a day belongs to. */
+function mondayOf(date: string) {
+  const dow = new Date(`${date}T12:00:00`).getDay(); // 0 = Sunday
+  return addDays(date, dow === 0 ? -6 : 1 - dow);
+}
+
+/**
+ * Hours I already logged between two days: per day and issue key, and per day in total (all issues).
+ * Tempo: my whole timesheet. Jira only: just the given issues, and only logs made through Jira.
+ */
+async function loggedRange(s: Settings, via: 'tempo' | 'jira', keys: string[], from: string, to: string) {
+  const byDayKey = new Map<string, number>(); // `${date}|${key}` → hours
+  const byDay = new Map<string, number>();
+  const add = (date: string, key: string | null, sec: number) => {
+    byDay.set(date, (byDay.get(date) ?? 0) + sec / 3600);
+    if (key) byDayKey.set(`${date}|${key}`, (byDayKey.get(`${date}|${key}`) ?? 0) + sec / 3600);
+  };
+  if (via === 'tempo') {
+    const [logs, info] = await Promise.all([
+      tempoRange(s, from, to),
+      keys.length ? issueInfo(s, keys) : Promise.resolve(new Map<string, { id: string; remaining: number | null }>()),
+    ]);
+    const keyById = new Map([...info].map(([k, v]) => [v.id, k]));
+    for (const w of logs.results) add(w.startDate, keyById.get(String(w.issue.id)) ?? null, w.timeSpentSeconds);
+  } else {
+    const { from: a, to: b } = msRange(from, to);
+    await Promise.all(keys.map(async (key) => {
+      const r = await jira<{ worklogs: { author?: { accountId?: string }; started: string; timeSpentSeconds: number }[] }>(
+        s, `/rest/api/3/issue/${encodeURIComponent(key)}/worklog?startedAfter=${a}&startedBefore=${b}&maxResults=1000`);
+      for (const w of r.worklogs) if (w.author?.accountId === s.accountId) add(w.started.slice(0, 10), key, w.timeSpentSeconds);
+    }));
+  }
+  const h = (v: number | undefined) => (v === undefined ? 0 : Math.round(v * 100) / 100);
+  return { onIssue: (date: string, key: string) => h(byDayKey.get(`${date}|${key}`)), onDay: (date: string) => h(byDay.get(date)) };
 }
 
 // ---------- proposal ----------
 
+interface PlanActivity {
+  id: string; source: string; title: string; phaseName: string | null; epicSummary: string | null; projectName: string | null;
+  url: string | null; hoursToday: number | null; remainingHours: number | null; overdue: boolean;
+}
+
 /**
- * The day's Jira activities with a proposal: the hours planned for the day on each issue, net of what is already
- * logged on that issue that day (so nothing is logged twice).
- * With Tempo, "already logged" covers everything in my Tempo timesheet for the day.
+ * Jira activities to log with a proposal: for each day, the hours planned for that day on each issue (day plan, or
+ * the week plan's burn-down), net of what is already logged on that issue that day, so nothing is logged twice.
+ * `scope = week` covers Monday–Friday of the week of `date`.
  */
-export async function worklogProposal(db: DatabaseSync, date: string) {
-  const plan = dayPlan(db, date);
+export async function worklogProposal(db: DatabaseSync, date: string, scope: 'day' | 'week' = 'day') {
   const s = settings(db);
   const via: 'tempo' | 'jira' | null = tempoReady(s) ? 'tempo' : jiraReady(s) ? 'jira' : null;
-  const items = plan.activities.filter((a) => a.source === 'jira');
-  const logged = new Map<string, number>();
-  let loggedDay: number | null = null;
-  let warning: string | null = null;
 
-  try {
-    if (via === 'tempo') {
-      const [day, info] = await Promise.all([
-        tempoDay(s, date),
-        items.length ? issueInfo(s, items.map((a) => a.id)) : Promise.resolve(new Map<string, { id: string; remaining: number | null }>()),
-      ]);
-      const byId = new Map<string, number>();
-      for (const w of day.results) byId.set(String(w.issue.id), (byId.get(String(w.issue.id)) ?? 0) + w.timeSpentSeconds);
-      loggedDay = hours(day.results.reduce((n, w) => n + w.timeSpentSeconds, 0));
-      for (const a of items) {
-        const id = info.get(a.id)?.id;
-        logged.set(a.id, id ? hours(byId.get(id) ?? 0) : 0);
-      }
-    } else if (via === 'jira') {
-      await Promise.all(items.map(async (a) => logged.set(a.id, await jiraLoggedOn(s, a.id, date))));
-      loggedDay = hours([...logged.values()].reduce((n, h) => n + h * 3600, 0));
+  let days: { date: string; capacityHours: number; meetingHours: number; activities: PlanActivity[] }[];
+  if (scope === 'week') {
+    const w = weekPlan(db, mondayOf(date));
+    const perDay = w.capacityHours / w.days.length;
+    days = w.days.map((d) => ({ date: d.day, capacityHours: perDay, meetingHours: d.meetingHours, activities: d.activities as PlanActivity[] }));
+  } else {
+    const p = dayPlan(db, date);
+    days = [{ date, capacityHours: p.capacityHours, meetingHours: p.meetingHours, activities: p.activities as PlanActivity[] }];
+  }
+  for (const d of days) d.activities = d.activities.filter((a) => a.source === 'jira');
+  const from = days[0]!.date;
+  const to = days.at(-1)!.date;
+
+  let logged: Awaited<ReturnType<typeof loggedRange>> | null = null;
+  let warning: string | null = null;
+  if (via) {
+    try {
+      logged = await loggedRange(s, via, [...new Set(days.flatMap((d) => d.activities.map((a) => a.id)))], from, to);
+    } catch (err) {
+      warning = (err as Error).message;
     }
-  } catch (err) {
-    warning = (err as Error).message;
-    logged.clear();
-    loggedDay = null;
   }
 
-  const available = Math.max(0, plan.capacityHours - plan.meetingHours);
-
   return {
-    date, connected: via !== null, via, warning, loggedDayHours: loggedDay,
-    capacityHours: plan.capacityHours, meetingHours: plan.meetingHours, availableHours: available,
-    items: items.map((a) => {
-      const already = logged.get(a.id);
-      return {
-        key: a.id, title: a.phaseName ?? a.title, project: a.epicSummary ?? a.projectName, url: a.url,
-        plannedHours: a.hoursToday, remainingHours: a.remainingHours, loggedHours: already ?? null,
-        proposedHours: Math.max(0, round((a.hoursToday ?? 0) - (already ?? 0))), overdue: a.overdue,
-      };
-    }),
+    scope, from, to, connected: via !== null, via, warning,
+    days: days.map((d) => ({
+      date: d.date, capacityHours: d.capacityHours, meetingHours: d.meetingHours,
+      availableHours: Math.max(0, d.capacityHours - d.meetingHours),
+      loggedDayHours: logged ? logged.onDay(d.date) : null,
+      items: d.activities.map((a) => {
+        const already = logged ? logged.onIssue(d.date, a.id) : null;
+        return {
+          key: a.id, title: a.phaseName ?? a.title, project: a.epicSummary ?? a.projectName, url: a.url,
+          plannedHours: a.hoursToday, remainingHours: a.remainingHours, loggedHours: already,
+          proposedHours: Math.max(0, round((a.hoursToday ?? 0) - (already ?? 0))), overdue: a.overdue,
+        };
+      }),
+    })),
   };
 }
 
 // ---------- logging ----------
 
-/** Writes the work logs, one per issue (through Tempo when connected); returns the outcome of each. */
-export async function logWork(db: DatabaseSync, date: string, entries: { key: string; hours: number; comment?: string }[]) {
+/**
+ * Writes the work logs, one per entry (through Tempo when connected); each entry may carry its own date
+ * (week logging), otherwise `date` is used. Returns the outcome of each.
+ */
+export async function logWork(db: DatabaseSync, date: string, entries: { key: string; hours: number; comment?: string; date?: string }[]) {
   const s = settings(db);
   const viaTempo = tempoReady(s);
   if (!viaTempo && !jiraReady(s)) throw Object.assign(new Error('Jira API token not set (Settings → Jira)'), { status: 400 });
-  const info = viaTempo ? await issueInfo(s, entries.map((e) => e.key)) : null;
+  const info = viaTempo ? await issueInfo(s, [...new Set(entries.map((e) => e.key))]) : null;
 
-  const results: { key: string; hours: number; ok: boolean; error?: string; worklogId?: string }[] = [];
+  const results: { key: string; date: string; hours: number; ok: boolean; error?: string; worklogId?: string }[] = [];
   const ins = db.prepare(`INSERT INTO worklog_entries (issue_key, work_date, seconds, comment, jira_worklog_id, ok, error)
     VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const lower = db.prepare(`UPDATE deadlines SET remaining_hours = MAX(0, remaining_hours - ?), updated_at = datetime('now')
     WHERE id = ? AND remaining_hours IS NOT NULL`);
 
   for (const e of entries) {
+    const day = e.date ?? date;
     const seconds = Math.round(e.hours * 3600);
     if (!(seconds > 0)) continue;
     const comment = e.comment?.trim() || null;
@@ -252,7 +287,7 @@ export async function logWork(db: DatabaseSync, date: string, entries: { key: st
         const w = await tempo<{ tempoWorklogId: number }>(s, '/worklogs', {
           method: 'POST',
           body: {
-            issueId: Number(issue.id), authorAccountId: s.accountId, startDate: date, startTime: '09:00:00',
+            issueId: Number(issue.id), authorAccountId: s.accountId, startDate: day, startTime: '09:00:00',
             timeSpentSeconds: seconds, description: comment ?? `Working on issue ${e.key}`,
             ...(issue.remaining !== null ? { remainingEstimateSeconds: Math.max(0, issue.remaining - seconds) } : {}),
           },
@@ -263,18 +298,18 @@ export async function logWork(db: DatabaseSync, date: string, entries: { key: st
         const w = await jira<{ id: string }>(s, `/rest/api/3/issue/${encodeURIComponent(e.key)}/worklog?adjustEstimate=auto`, {
           method: 'POST',
           body: {
-            timeSpentSeconds: seconds, started: started(date),
+            timeSpentSeconds: seconds, started: started(day),
             ...(comment ? { comment: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: comment }] }] } } : {}),
           },
         });
         id = w?.id;
       }
-      ins.run(e.key, date, seconds, comment, id ?? null, 1, null);
+      ins.run(e.key, day, seconds, comment, id ?? null, 1, null);
       lower.run(e.hours, e.key); // the dashboard follows right away; the next sync brings Jira's exact figure
-      results.push({ key: e.key, hours: e.hours, ok: true, worklogId: id });
+      results.push({ key: e.key, date: day, hours: e.hours, ok: true, worklogId: id });
     } catch (err) {
-      ins.run(e.key, date, seconds, comment, null, 0, (err as Error).message);
-      results.push({ key: e.key, hours: e.hours, ok: false, error: (err as Error).message });
+      ins.run(e.key, day, seconds, comment, null, 0, (err as Error).message);
+      results.push({ key: e.key, date: day, hours: e.hours, ok: false, error: (err as Error).message });
     }
   }
   return { date, via: viaTempo ? 'tempo' : 'jira', results, loggedHours: results.filter((r) => r.ok).reduce((n, r) => n + r.hours, 0) };

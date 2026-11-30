@@ -6,6 +6,7 @@
 // ledger, auto-closes past dates, archives old items and writes the run report.
 //
 //   node tools/secretary/ledger.mjs status
+//   node tools/secretary/ledger.mjs voice [--from ISO] [--to ISO]   (default: since lastRun.voice)
 //   node tools/secretary/ledger.mjs context [--projects ID,ID] [--all] [--days 10]
 //   node tools/secretary/ledger.mjs apply data/ledger/inbox/delta-YYYYMMDD-HHmmss.json
 //   node tools/secretary/ledger.mjs proposals
@@ -16,7 +17,7 @@
 //   node tools/secretary/ledger.mjs organize-apply data/ledger/organize/plan-YYYYMMDD-HHmmss.json
 //   node tools/secretary/ledger.mjs organize-undo [log.json]   (default: the latest run)
 //
-// Env overrides (tests only): PJM_LEDGER_ROOT, PJM_PERSONAL_ROOT, PJM_SHARED_ROOT, PJM_BUFFER_ROOT.
+// Env overrides (tests only): PJM_LEDGER_ROOT, PJM_VOICE_ROOT, PJM_PERSONAL_ROOT, PJM_SHARED_ROOT, PJM_BUFFER_ROOT.
 
 import {
   constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync,
@@ -42,7 +43,9 @@ const PROJECT_RE = /^([A-Z][A-Z0-9]+-[0-9]+|_unassigned|_internal-[a-z0-9-]+)$/;
 const ITEM_RE = /^(.+)-(DEC|OPN|ACT|QST|WAI|TEC|DAT|RSK)-(\d{3,})$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_RE = /^[a-z0-9-]{1,90}$/;
-const SOURCE_KINDS = ['mail', 'teams', 'meeting', 'sharepoint', 'confluence', 'jira', 'manual'];
+const SOURCE_KINDS = ['mail', 'teams', 'meeting', 'voice', 'sharepoint', 'confluence', 'jira', 'manual'];
+/** Voice transcripts written by the PJM aid app (data/voice/YYYY-MM-DD.md, lines "- HH:MM:SS text"). */
+const VOICE = resolve(process.env.PJM_VOICE_ROOT || 'data/voice');
 const EVENT_KINDS = [
   'mail_in', 'mail_out', 'teams', 'item_opened', 'item_updated', 'item_closed', 'doc_change', 'note_updated',
   'proposal_created', 'proposal_applied', 'proposal_rejected', 'files_organized',
@@ -177,9 +180,32 @@ function cmdStatus() {
   const st = load(P.state, { schemaVersion: 1, lastRun: {} });
   const lr = st.lastRun || {};
   console.log(`now: ${isoLocal()}`);
-  console.log(`lastRun: mail=${lr.mail || '-'} teams=${lr.teams || '-'} docs=${lr.docs || '-'} recap=${lr.recap || '-'}`);
+  console.log(`lastRun: mail=${lr.mail || '-'} teams=${lr.teams || '-'} voice=${lr.voice || '-'} docs=${lr.docs || '-'} recap=${lr.recap || '-'}`);
   console.log(`window: from ${windowFrom(st)} to now`);
   console.log(`docs window: from ${lr.docs || isoLocal(workingDaysBack(2))}`);
+}
+
+// ---------- voice ----------
+function cmdVoice(args) {
+  const st = load(P.state, { schemaVersion: 1, lastRun: {} });
+  const from = Date.parse(typeof args.from === 'string' ? args.from : st.lastRun?.voice || windowFrom(st));
+  const to = typeof args.to === 'string' ? Date.parse(args.to) : Date.now();
+  if (Number.isNaN(from) || Number.isNaN(to)) { console.error('voice: --from / --to must be ISO date-times'); process.exit(1); }
+  let n = 0;
+  const files = existsSync(VOICE) ? readdirSync(VOICE).filter((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort() : [];
+  for (const f of files) {
+    const date = f.slice(0, 10);
+    if (Date.parse(`${date}T23:59:59`) < from || Date.parse(`${date}T00:00:00`) > to) continue;
+    const lines = [];
+    for (const l of readFileSync(join(VOICE, f), 'utf8').split(/\r?\n/)) {
+      const m = /^- (\d\d:\d\d:\d\d) (.*)$/.exec(l);
+      if (!m) continue;
+      const t = Date.parse(`${date}T${m[1]}`); // local time
+      if (t >= from && t <= to) lines.push(`${m[1]} ${m[2]}`);
+    }
+    if (lines.length) { console.log(`## ${date}`); lines.forEach((l) => console.log(l)); n += lines.length; }
+  }
+  console.log(`voice: ${n} lines · from ${isoLocal(new Date(from))} to ${isoLocal(new Date(to))}`);
 }
 
 // ---------- context ----------
@@ -454,7 +480,7 @@ function cmdApply(file) {
   // state
   const st = load(P.state, { schemaVersion: 1, lastRun: {} });
   for (const [k, v] of Object.entries(run.lastRun || {})) {
-    if (!['mail', 'teams', 'docs', 'recap'].includes(k) || !isIso(v)) err(`run.lastRun.${k} invalid`);
+    if (!['mail', 'teams', 'voice', 'docs', 'recap'].includes(k) || !isIso(v)) err(`run.lastRun.${k} invalid`);
     else (st.lastRun ||= {})[k] = v;
   }
 
@@ -789,6 +815,7 @@ const args = parseArgs(process.argv.slice(2));
 const [cmd, arg] = args._;
 switch (cmd) {
   case 'status': cmdStatus(); break;
+  case 'voice': cmdVoice(args); break;
   case 'context': cmdContext(args); break;
   case 'apply': cmdApply(arg); break;
   case 'proposals': cmdProposals(); break;
@@ -799,6 +826,6 @@ switch (cmd) {
   case 'organize-apply': cmdOrganizeApply(arg); break;
   case 'organize-undo': cmdOrganizeUndo(arg); break;
   default:
-    console.error('usage: ledger.mjs status | context [--projects A,B] [--all] [--days N] | apply <delta.json> | proposals | recap-context <date> | recap-render <date> | migrate | tree <shared|personal|buffer> [path] | organize-apply <plan.json> | organize-undo [log.json]');
+    console.error('usage: ledger.mjs status | voice [--from ISO] [--to ISO] | context [--projects A,B] [--all] [--days N] | apply <delta.json> | proposals | recap-context <date> | recap-render <date> | migrate | tree <shared|personal|buffer> [path] | organize-apply <plan.json> | organize-undo [log.json]');
     process.exit(1);
 }

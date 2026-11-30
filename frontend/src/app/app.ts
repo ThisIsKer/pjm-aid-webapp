@@ -1,9 +1,10 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { I18n, TPipe } from './core/i18n';
 import { SecretaryService } from './core/secretary';
 import { SyncService } from './core/sync';
 import { Theme } from './core/theme';
+import { VoiceService } from './core/voice';
 import { SyncOverlay } from './shared/sync-overlay';
 
 @Component({
@@ -18,6 +19,17 @@ export class App {
   private readonly theme = inject(Theme);
   protected readonly sync = inject(SyncService);
   protected readonly secretary = inject(SecretaryService);
+  protected readonly voice = inject(VoiceService);
+  protected readonly micTitle = computed(() => {
+    const v = this.voice;
+    const s = v.status();
+    if (!v.listening()) return this.i18n.t('nav.voiceOff');
+    if (v.needsGesture()) return this.i18n.t('nav.voiceResume');
+    if (s?.server === 'starting') return this.i18n.t('nav.voiceStarting');
+    if (s?.server === 'error') return this.i18n.t('nav.voiceError', { e: s.serverError });
+    if (v.error()) return this.i18n.t('nav.voiceError', { e: v.error() });
+    return this.i18n.t('nav.voiceOn', { n: s?.today ?? 0 });
+  });
   /** The navigation menu is hidden; the PJM aid logo opens it. */
   protected readonly navOpen = signal(false);
   protected readonly nav = [
@@ -35,5 +47,7 @@ export class App {
     void this.sync.init();
     // follow a secretary run already in progress (started before a reload)
     void this.secretary.init();
+    // voice listening: resume capture if it was on before a reload
+    void this.voice.init();
   }
 }

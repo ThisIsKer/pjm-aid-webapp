@@ -36,7 +36,7 @@ interface LProposal {
   changes: { op: string; locator?: unknown; content: unknown; itemIds?: string[] }[];
   sources: LSource[]; decision?: { at: string; note?: string };
 }
-interface LState { lastRun?: { mail?: string; teams?: string; docs?: string; recap?: string } }
+interface LState { lastRun?: { mail?: string; teams?: string; voice?: string; docs?: string; recap?: string } }
 
 // ---------- what the API returns ----------
 export interface SecEntry {

@@ -8,10 +8,11 @@ import { SyncService } from '../../core/sync';
 import { Theme, type ThemeChoice } from '../../core/theme';
 import { SyncButton } from '../../shared/sync-button';
 import { SyncProgress } from '../../shared/sync-progress';
+import { VoiceSettingsCard } from '../../shared/voice-settings';
 
 @Component({
   selector: 'app-settings',
-  imports: [TPipe, DatePipe, SyncButton, SyncProgress],
+  imports: [TPipe, DatePipe, SyncButton, SyncProgress, VoiceSettingsCard],
   template: `
     <header class="page-head"><h1>{{ 'set.title' | t }}</h1></header>
     <div class="settings">
@@ -160,6 +161,8 @@ import { SyncProgress } from '../../shared/sync-progress';
           </table>
         }
       </div>
+
+      <app-voice-settings />
 
       <div class="card">
         <h2>{{ 'set.appearance' | t }}</h2>

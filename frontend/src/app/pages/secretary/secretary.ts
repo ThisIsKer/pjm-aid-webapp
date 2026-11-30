@@ -4,11 +4,12 @@ import { httpResource } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
 import { I18n, TPipe } from '../../core/i18n';
-import type { SecEntry, SecEvent, SecProposal, SecRecap, SecRunReport, SecretaryJob, SecretaryOverview } from '../../core/models';
+import type { SecEntry, SecEvent, SecProposal, SecRecap, SecRunReport, SecretaryJob, SecretaryOverview, VoiceLine } from '../../core/models';
 import { SecretaryService } from '../../core/secretary';
+import { VoiceService } from '../../core/voice';
 import { SyncProgress } from '../../shared/sync-progress';
 
-type SideTab = 'recap' | 'day' | 'runs';
+type SideTab = 'recap' | 'day' | 'runs' | 'voice';
 const PROJECT_KEY = 'pjm.secProject';
 const TAB_KEY = 'pjm.secTab';
 
@@ -42,6 +43,7 @@ export class SecretaryPage {
   private readonly api = inject(Api);
   protected readonly i18n = inject(I18n);
   protected readonly sec = inject(SecretaryService);
+  protected readonly voice = inject(VoiceService);
 
   /** '' = all projects; otherwise an app project id or a ledger project id (_unassigned, _internal-…). */
   protected readonly project = signal(stored(PROJECT_KEY) ?? '');
@@ -61,6 +63,23 @@ export class SecretaryPage {
   protected readonly runs = httpResource<{ reports: SecRunReport[]; jobs: SecretaryJob[] }>(() =>
     this.tab() === 'runs' ? '/api/secretary/runs' : undefined);
   protected readonly showAppRuns = signal(false);
+  /** Voice transcripts of the selected day (data/voice/YYYY-MM-DD.md). */
+  protected readonly voiceLines = httpResource<{ date: string; lines: VoiceLine[] }>(() =>
+    this.tab() === 'voice' ? `/api/voice/transcripts?date=${this.day()}` : undefined);
+  private readonly voiceReload = effect(() => {
+    this.voice.changed();
+    untracked(() => this.voiceLines.reload());
+  });
+
+  protected async deleteVoice(l: VoiceLine) {
+    this.error.set(null);
+    try {
+      await this.voice.deleteLine(this.day(), l.index, l.time);
+    } catch (err: any) {
+      this.error.set(err?.error?.error ?? String(err));
+    }
+    this.voiceLines.reload();
+  }
 
   /** Id of the item / proposal being changed, and the last error. */
   protected readonly busy = signal<string | null>(null);
