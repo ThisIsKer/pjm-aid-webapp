@@ -39,6 +39,8 @@ export interface SnapshotV2 {
     id: string; projectId?: string | null; subject: string; counterpart?: string; lastMessageAt?: string;
     lastFromMe?: boolean; category: 'needs_reply' | 'waiting' | 'fyi'; urgency?: 'high' | 'normal' | 'low';
     summary?: string; webLink?: string;
+    /** Latest reply a DDM / Archiva colleague (not me) sent on the thread; omitted = keep the stored one. */
+    colleagueReply?: { by: string; org: 'ddm' | 'archiva'; at?: string } | null;
   }[];
   /** Outlook calendar for a date range: events in [from, to) replace what the app had for that range. */
   calendar?: {
@@ -158,12 +160,20 @@ export function importSnapshot(db: DatabaseSync, snap: SnapshotV2, hash: string 
     // ---------- Mail ----------
     const knownProjects = new Set((db.prepare('SELECT id FROM projects').all() as { id: string }[]).map((r) => r.id));
     const upsertMail = db.prepare(`
-      INSERT INTO mail_threads (id, project_id, subject, counterpart, last_message_at, last_from_me, category, urgency, summary, web_link)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO mail_threads (id, project_id, subject, counterpart, last_message_at, last_from_me, category, urgency, summary, web_link,
+        colleague_reply_by, colleague_reply_org, colleague_reply_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         project_id = COALESCE(mail_threads.project_id, excluded.project_id), subject = excluded.subject, counterpart = excluded.counterpart,
         category = excluded.category, urgency = excluded.urgency, summary = excluded.summary, web_link = excluded.web_link,
         last_from_me = excluded.last_from_me,
+        -- a colleague's reply is kept until a newer one arrives (incremental windows may not see it again)
+        colleague_reply_by  = CASE WHEN excluded.colleague_reply_by IS NOT NULL AND COALESCE(excluded.colleague_reply_at, '') >= COALESCE(mail_threads.colleague_reply_at, '')
+                                   THEN excluded.colleague_reply_by ELSE mail_threads.colleague_reply_by END,
+        colleague_reply_org = CASE WHEN excluded.colleague_reply_by IS NOT NULL AND COALESCE(excluded.colleague_reply_at, '') >= COALESCE(mail_threads.colleague_reply_at, '')
+                                   THEN excluded.colleague_reply_org ELSE mail_threads.colleague_reply_org END,
+        colleague_reply_at  = CASE WHEN excluded.colleague_reply_by IS NOT NULL AND COALESCE(excluded.colleague_reply_at, '') >= COALESCE(mail_threads.colleague_reply_at, '')
+                                   THEN excluded.colleague_reply_at ELSE mail_threads.colleague_reply_at END,
         -- a new message re-opens a thread the user had closed or snoozed
         user_state = CASE WHEN excluded.last_message_at > COALESCE(mail_threads.last_message_at, '') THEN 'open' ELSE mail_threads.user_state END,
         last_message_at = excluded.last_message_at,
@@ -175,7 +185,8 @@ export function importSnapshot(db: DatabaseSync, snap: SnapshotV2, hash: string 
         projectId = null;
       }
       upsertMail.run(m.id, projectId, m.subject, m.counterpart ?? null, m.lastMessageAt ?? null, m.lastFromMe ? 1 : 0,
-        m.category, m.urgency ?? 'normal', m.summary ?? null, m.webLink ?? null);
+        m.category, m.urgency ?? 'normal', m.summary ?? null, m.webLink ?? null,
+        m.colleagueReply?.by ?? null, m.colleagueReply?.org ?? null, m.colleagueReply?.at ?? null);
       counts.mailThreads++;
     }
 

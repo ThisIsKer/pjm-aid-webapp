@@ -14,7 +14,8 @@
  *   {key, summary, status, cat, due, start, origH, remH, parent, parentSummary, assignee, assigneeId}
  *
  * --mail, --docs, --folders are written by Claude (judgement calls) and merged as-is after validation:
- *   mail.json    [{subject, projectId?, counterpart, lastMessageAt, lastFromMe, category, urgency, summary, webLink}]
+ *   mail.json    [{subject, projectId?, counterpart, lastMessageAt, lastFromMe, category, urgency, summary, webLink,
+ *                  colleagueReply?: {by, org: ddm|archiva, at}}]
  *   docs.json    [{requirementId, status: missing|present|outdated|unknown, foundUrl?, foundPath?, modifiedAt?, checkedAt?}]
  *   folders.json [{projectId, folderUri, webUrl}]
  *   files.json   [{projectId, folderUrl, files: [{webUrl|url, path?, lastModifiedDateTime|modifiedAt, size?}]}] — every file of the project folder
@@ -190,6 +191,11 @@ for (const m of readJson('mail')) {
     lastFromMe: !!m.lastFromMe, category: oneOf(m.category, ['needs_reply', 'waiting', 'fyi'], `mail "${m.subject}" category`),
     urgency: oneOf(m.urgency ?? 'normal', ['high', 'normal', 'low'], `mail "${m.subject}" urgency`),
     summary: m.summary, webLink: m.webLink,
+    ...(m.colleagueReply?.by ? { colleagueReply: {
+      by: String(m.colleagueReply.by),
+      org: oneOf(m.colleagueReply.org, ['ddm', 'archiva'], `mail "${m.subject}" colleagueReply.org`),
+      at: m.colleagueReply.at ?? undefined,
+    } } : {}),
   });
 }
 const docChecks = readJson('docs').map((d) => ({

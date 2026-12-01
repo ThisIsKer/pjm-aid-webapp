@@ -12,10 +12,11 @@ import { AddDocDialog } from '../../shared/add-doc-dialog';
 import type { Deadline, DocRequirement, MailThread, ProjectDetail, Rag, SecEntry, SecretaryOverview } from '../../core/models';
 import { FlagBadges } from '../../shared/flag-badges';
 import { RagDot } from '../../shared/rag-dot';
+import { ColleagueReply } from '../../shared/colleague-reply';
 
 @Component({
   selector: 'app-project-detail',
-  imports: [DatePipe, RouterLink, FlagBadges, RagDot, TPipe, AddDocDialog, DocLocation, DocStateBadge, DocPathDialog],
+  imports: [DatePipe, RouterLink, FlagBadges, RagDot, TPipe, AddDocDialog, DocLocation, DocStateBadge, DocPathDialog, ColleagueReply],
   templateUrl: './project-detail.html',
 })
 export class ProjectDetailPage {

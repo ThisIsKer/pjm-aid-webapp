@@ -27,7 +27,7 @@ export function exportRegistry(db: DatabaseSync): void {
       })),
     }));
     const openMail = toApiList(db.prepare(`SELECT id, project_id, subject, counterpart, category, last_message_at, last_from_me,
-      user_state FROM mail_threads WHERE user_state != 'done' ORDER BY last_message_at`).all());
+      colleague_reply_by, colleague_reply_org, colleague_reply_at, user_state FROM mail_threads WHERE user_state != 'done' ORDER BY last_message_at`).all());
     const registry = {
       generatedAt: new Date().toISOString(),
       lastSync: last ? toApi(last) : null,

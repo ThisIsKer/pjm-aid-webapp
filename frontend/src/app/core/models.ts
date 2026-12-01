@@ -98,6 +98,10 @@ export interface MailThread {
   webLink: string | null;
   userState: 'open' | 'done' | 'snoozed';
   snoozedUntil: string | null;
+  /** Latest reply sent on the thread by a DDM / Archiva colleague (not me). */
+  colleagueReplyBy: string | null;
+  colleagueReplyOrg: 'ddm' | 'archiva' | null;
+  colleagueReplyAt: string | null;
 }
 
 export interface DocRequirement {

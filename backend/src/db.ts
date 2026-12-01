@@ -303,6 +303,11 @@ const MIGRATIONS: string[] = [
   DROP TABLE secretary_jobs;
   ALTER TABLE secretary_jobs_v15 RENAME TO secretary_jobs;
   `,
+  /* v16 — mail: latest reply sent by a DDM / Archiva colleague on the thread */ `
+  ALTER TABLE mail_threads ADD COLUMN colleague_reply_by TEXT;
+  ALTER TABLE mail_threads ADD COLUMN colleague_reply_org TEXT CHECK (colleague_reply_org IN ('ddm','archiva'));
+  ALTER TABLE mail_threads ADD COLUMN colleague_reply_at TEXT;
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

@@ -110,7 +110,7 @@ Every field has exactly one owner, so a Claude sync never overwrites a decision 
 | Project | name, client, phase override, **status (RAG)**, PM note, SharePoint URL, Confluence space, mail keywords/domains, active | creation from epic, `suggestedStatus`, `suggestedReason` |
 | Jira epic | which project it belongs to | summary, status, dates, assignee, mine, active |
 | Deadline | manual deadlines | Jira phases (dates, estimates, assignee, status, open sub-tasks) |
-| Mail thread | `userState` (open/done/snoozed), `snoozedUntil`, project re-assignment | subject, counterpart, category, urgency, summary, link, last message |
+| Mail thread | `userState` (open/done/snoozed), `snoozedUntil`, project re-assignment | subject, counterpart, category, urgency, summary, link, last message, colleague reply (by, org, at) |
 | Doc requirement | the checklist (template + per project), `waived`, **OK** (`confirmedAt`, `confirmedRef`), a location you chose (`pinned`) | `checkStatus`, `foundUrl`, `foundPath`, `foundModifiedAt`, `checkedAt` |
 
 Rules applied on import:
@@ -131,7 +131,9 @@ max 7), drops noise (Jira/Teams notifications, auto-replies, distribution lists)
 each relevant thread: *needs_reply* (last message not mine and it asks me something), *waiting* (my message is
 last and expects an answer), *fyi* (project-relevant information). Thread id = `mail:` + slug of the subject
 without R:/RE:/I:/FW: prefixes (`normalizeSubject` in `flags.ts`). Open threads from previous runs are re-checked
-against Sent Items, so a thread you answered moves to *waiting*.
+against Sent Items, so a thread you answered moves to *waiting*. When a DDM or Archiva colleague replied, the
+thread carries `colleagueReply` (name, org, time): the Mail page and the project's mail panel show a "replied by"
+badge (green when it is the latest message) and the Mail page can hide threads a colleague already answered.
 
 **Documentation** — the checklist template in `data/seed.json` (`docTemplate`) is re-read at every start and
 aligned on every project (items added/removed; check results and waivers kept). Each item has the phase that
@@ -360,7 +362,8 @@ Written by the `pjm-sync` skill through `tools/build-snapshot.ts`; the backend w
   "projectFiles": [{ "projectId", "files": [{ "path", "url", "modifiedAt", "size" }] }],   // full listing, replaces the previous one
   "mailThreads": [{ "id": "mail:<subject slug>", "projectId|null", "subject", "counterpart",
                     "lastMessageAt", "lastFromMe", "category": "needs_reply|waiting|fyi",
-                    "urgency": "high|normal|low", "summary", "webLink" }],
+                    "urgency": "high|normal|low", "summary", "webLink",
+                    "colleagueReply?": { "by", "org": "ddm|archiva", "at" } }],   // latest DDM/Archiva colleague reply; kept until a newer one
   "calendar":    { "from": "YYYY-MM-DD", "to": "YYYY-MM-DD (exclusive)", "events": [{ "id", "subject", "start", "end",
                    "isAllDay", "location", "onlineUrl", "organizer", "organizerName", "attendees", "showAs",
                    "isCancelled", "isOrganizer", "webLink" }] },   // replaces the app's events in the range

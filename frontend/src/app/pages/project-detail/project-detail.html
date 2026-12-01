@@ -177,6 +177,7 @@
                   @if (m.webLink) { <a [href]="m.webLink" target="_blank">{{ m.subject }}</a> } @else { {{ m.subject }} }
                   <div class="small muted">{{ m.counterpart }} · {{ m.lastMessageAt | date: 'dd/MM HH:mm' : undefined : i18n.locale() }}</div>
                   @if (m.summary) { <div class="small">{{ m.summary }}</div> }
+                  <app-colleague-reply [mail]="m" />
                 </div>
                 <button (click)="mailDone(m)">{{ 'common.done' | t }}</button>
               </li>

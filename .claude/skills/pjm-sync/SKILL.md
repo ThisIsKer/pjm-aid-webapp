@@ -87,7 +87,8 @@ Candidates for Q4: `node <builder> --candidates --phases <phases files> --foreig
 
 Window: from `registry.lastSync.generatedAt` (minus 1 hour) to now; first run or no lastSync → the last
 2 working days; never more than 7 days. My addresses: the `get_me` mail plus the same local part on
-`ddmtechnology.it` / `ddmsolutions.it`.
+`ddmtechnology.it` / `ddmsolutions.it`. Colleagues: any other sender on `ddmtechnology.it` / `ddmsolutions.it`
+(org `ddm`) or `archivagroup.*` (org `archiva`).
 
 1. `outlook_email_search` with `folderName: "Inbox"`, `afterDateTime: <window start>`, `limit: 25`, paging with
    `offset` until done (folder searches come newest first).
@@ -96,15 +97,20 @@ Window: from `registry.lastSync.generatedAt` (minus 1 hour) to now; first run or
    password notices, newsletters/marketing, mails only to distribution lists (delivery@, ams@) that don't name me.
 4. Group by thread = subject without R:/RE:/I:/FW:/AW:… prefixes. For each relevant thread decide:
    - `needs_reply` — the last message is not mine and it asks me something, waits on my decision/input, or I am the
-     DDM owner of the topic. If a colleague already answered on DDM's behalf, it is `fyi`.
+     DDM owner of the topic. If a colleague already answered on DDM's behalf, it is `fyi` — unless something is
+     still asked of me personally.
+   - `colleagueReply` — whatever the category, when a colleague (see above, never me) sent a reply on the thread, set
+     `{"by": "<display name>", "org": "ddm|archiva", "at": "<its sentDateTime/receivedDateTime>"}` for the latest
+     such reply; omit it otherwise.
    - `waiting` — my message is the last one and it asks others for something (from Sent Items, or registry
      open threads I have now answered).
    - `fyi` — project-relevant information worth seeing (decisions, go-live dates). Skip everything else.
    - `urgency`: high = deadline/meeting within ~2 working days or a blocked go-live/UAT; low = no action expected soon.
 5. Re-check `registry.openMail` threads with category needs_reply: if Sent Items shows my reply in the window,
-   re-emit them with `lastFromMe: true` and category `waiting` (or `fyi` if nothing is expected back).
+   re-emit them with `lastFromMe: true` and category `waiting` (or `fyi` if nothing is expected back). If instead
+   the Inbox shows a colleague's reply, re-emit them with `colleagueReply` (category per step 4).
 6. Write `mail.json`: array of
-   `{"subject","projectId","counterpart","lastMessageAt","lastFromMe","category","urgency","summary","webLink"}`.
+   `{"subject","projectId","counterpart","lastMessageAt","lastFromMe","category","urgency","summary","webLink","colleagueReply?"}`.
    `subject` = the original subject (the builder derives a stable thread id from it — don't invent ids);
    `projectId` = the registry project the thread belongs to (match client name / domain / topic; null if unsure);
    `summary` = one sentence in the mail's language saying what is asked; `webLink` = the last inbound message's
