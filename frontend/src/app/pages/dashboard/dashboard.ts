@@ -3,7 +3,7 @@ import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { I18n, TPipe, jiraReason } from '../../core/i18n';
-import type { Dashboard, DayPlan, Meeting, Project, ProjectGroup, Rag, WeekPlan } from '../../core/models';
+import type { Dashboard, DayPlan, Flag, Meeting, Project, ProjectGroup, Rag, WeekPlan } from '../../core/models';
 import { FlagBadges } from '../../shared/flag-badges';
 import { RagDot } from '../../shared/rag-dot';
 import { SecretaryService } from '../../core/secretary';
@@ -110,9 +110,25 @@ export class DashboardPage {
     return rows;
   });
 
-  protected readonly deadlines = computed(() =>
-    (this.data.value()?.deadlines ?? []).filter((d) => !this.onlyMine() || d.assignedToMe),
-  );
+  /** Deadlines card filter set by clicking the overdue / at-risk KPI tiles (null = all). */
+  protected readonly phaseFilter = signal<Extract<Flag, 'overdue' | 'at_risk'> | null>(null);
+  protected readonly flashDeadlines = signal(false);
+
+  protected readonly deadlines = computed(() => {
+    const f = this.phaseFilter();
+    return (this.data.value()?.deadlines ?? []).filter((d) => (!this.onlyMine() || d.assignedToMe) && (!f || d.flags.includes(f)));
+  });
+
+  /** Toggle the phase list behind a KPI tile; the list then matches the tile's count. */
+  protected showPhases(f: 'overdue' | 'at_risk') {
+    const on = this.phaseFilter() !== f;
+    this.phaseFilter.set(on ? f : null);
+    if (!on) return;
+    this.onlyMine.set(false);
+    document.getElementById('dash-deadlines')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    this.flashDeadlines.set(true);
+    setTimeout(() => this.flashDeadlines.set(false), 1200);
+  }
 
   /** Share of the 8-hour day taken by activities and meetings (for the load bar). */
   protected readonly load = computed(() => {

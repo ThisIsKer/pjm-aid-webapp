@@ -11,8 +11,10 @@
   @if (data.value(); as d) {
     <section class="kpis" [class.six]="d.kpis.secretaryOnMe !== null">
       <a class="kpi" routerLink="/projects"><div class="value">{{ d.kpis.activeProjects }}</div><div class="label">{{ 'kpi.projects' | t }}</div></a>
-      <div class="kpi" [class.alert]="d.kpis.overdue > 0"><div class="value">{{ d.kpis.overdue }}</div><div class="label">{{ 'kpi.overdue' | t }}</div></div>
-      <div class="kpi" [class.warn]="d.kpis.atRisk > 0"><div class="value">{{ d.kpis.atRisk }}</div><div class="label">{{ 'kpi.atRisk' | t }}</div></div>
+      <button class="kpi" [class.alert]="d.kpis.overdue > 0" [class.selected]="phaseFilter() === 'overdue'" (click)="showPhases('overdue')" [title]="'dash.showPhases' | t">
+        <div class="value">{{ d.kpis.overdue }}</div><div class="label">{{ 'kpi.overdue' | t }}</div></button>
+      <button class="kpi" [class.warn]="d.kpis.atRisk > 0" [class.selected]="phaseFilter() === 'at_risk'" (click)="showPhases('at_risk')" [title]="'dash.showPhases' | t">
+        <div class="value">{{ d.kpis.atRisk }}</div><div class="label">{{ 'kpi.atRisk' | t }}</div></button>
       <a class="kpi" routerLink="/mail" [class.alert]="d.kpis.needsReply > 0"><div class="value">{{ d.kpis.needsReply }}</div><div class="label">{{ 'kpi.mail' | t }}</div></a>
       <a class="kpi" routerLink="/docs" [class.alert]="d.kpis.missingDocs > 0"><div class="value">{{ d.kpis.missingDocs }}</div>
         <div class="label">{{ 'kpi.docs' | t }}@if (d.kpis.attentionDocs) { · <span class="amber-text">{{ 'kpi.attention' | t: { n: d.kpis.attentionDocs } }}</span> }</div></a>
@@ -239,10 +241,16 @@
     </div>
 
     <!-- 4. Deadlines -->
-    <div class="card panel">
+    <div class="card panel" id="dash-deadlines" [class.flash]="flashDeadlines()">
       <div class="card-head">
-        <h2>@if (data.value(); as d) { {{ 'dash.dueBy' | t: { d: (d.horizon | date: 'dd/MM' : undefined : i18n.locale()) } }} }</h2>
-        <label class="small muted"><input type="checkbox" [checked]="onlyMine()" (change)="onlyMine.set(!onlyMine())" /> {{ 'dash.onlyMine' | t }}</label>
+        <h2>
+          @if (phaseFilter(); as f) { {{ (f === 'overdue' ? 'kpi.overdue' : 'dash.atRiskPhases') | t }} }
+          @else if (data.value(); as d) { {{ 'dash.dueBy' | t: { d: (d.horizon | date: 'dd/MM' : undefined : i18n.locale()) } }} }
+        </h2>
+        <div class="head-right">
+          @if (phaseFilter()) { <button class="small" (click)="phaseFilter.set(null)">{{ 'dash.allPhases' | t }} ✕</button> }
+          <label class="small muted"><input type="checkbox" [checked]="onlyMine()" (change)="onlyMine.set(!onlyMine())" /> {{ 'dash.onlyMine' | t }}</label>
+        </div>
       </div>
       <div class="scroll">
         @if (deadlines().length) {
@@ -270,7 +278,7 @@
             }
           </ul>
         } @else if (data.value()) {
-          <div class="empty">{{ 'dash.nothingDue' | t }}</div>
+          <div class="empty">{{ (phaseFilter() ? 'dash.noFilteredPhases' : 'dash.nothingDue') | t }}</div>
         }
       </div>
     </div>
