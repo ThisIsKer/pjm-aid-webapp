@@ -244,6 +244,12 @@ Authentication (Settings → Jira): Atlassian e-mail + **Jira API token** (alway
 the local database (`data/`, git-ignored) and are never returned by the API. Claude is not involved: logging is
 deterministic and instant, and works without a sync.
 
+**Moving a phase by a week** — on the dashboard's deadlines card, overdue and at-risk phases (the lists behind the two
+KPI tiles) show *−1 wk* / *+1 wk*. `POST /deadlines/:id/shift { days: ±7 }` updates a Jira phase's due date in Jira
+(`PUT /rest/api/3/issue/{key}` with `fields.duedate`, same Jira API token) and then the local row, so the dashboard
+follows at once and the next sync brings back the same date; manual deadlines change only locally. Start dates are
+not touched.
+
 ## 5b. Secretary page
 
 The `pjm-secretary` skill (`.claude/skills/pjm-secretary/`) keeps a **ledger** in `data/ledger/` (git-ignored): per
@@ -388,6 +394,7 @@ Full example: `docs/examples/snapshot.example.json`.
 | PATCH/DELETE | `/groups/:id` | rename, recolour, reorder `{ name?, color?, sort? }` / delete (projects become ungrouped) |
 | POST | `/projects/:id/deadlines` | add a manual deadline |
 | PATCH | `/deadlines/:id` | edit a manual deadline (Jira phases are edited in Jira) |
+| POST | `/deadlines/:id/shift` | move the due date by `{ days: 7 }` or `{ days: -7 }` (Jira phases: written to Jira first) |
 | GET | `/mail?category=needs_reply&state=all` | triage list (snoozed items return when due) |
 | PATCH | `/mail/:id` | done / snooze / re-assign project |
 | GET | `/week?date=` | week plan: 5 working days with each day's activities (burnt-down estimates), hours and meetings |

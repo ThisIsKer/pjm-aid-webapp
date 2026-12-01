@@ -1,9 +1,11 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
+import { Api } from '../../core/api';
 import { I18n, TPipe, jiraReason } from '../../core/i18n';
-import type { Dashboard, DayPlan, Flag, Meeting, Project, ProjectGroup, Rag, WeekPlan } from '../../core/models';
+import type { Dashboard, DayPlan, Deadline, Flag, Meeting, Project, ProjectGroup, Rag, WeekPlan } from '../../core/models';
 import { FlagBadges } from '../../shared/flag-badges';
 import { RagDot } from '../../shared/rag-dot';
 import { SecretaryService } from '../../core/secretary';
@@ -25,6 +27,7 @@ type ProjectRow =
 })
 export class DashboardPage {
   private readonly sync = inject(SyncService);
+  private readonly api = inject(Api);
   private readonly secretary = inject(SecretaryService);
   protected readonly i18n = inject(I18n);
   protected readonly data = httpResource<Dashboard>(() => '/api/dashboard');
@@ -118,6 +121,28 @@ export class DashboardPage {
     const f = this.phaseFilter();
     return (this.data.value()?.deadlines ?? []).filter((d) => (!this.onlyMine() || d.assignedToMe) && (!f || d.flags.includes(f)));
   });
+
+  /** Phase being moved by a week (buttons disabled meanwhile) and the last error. */
+  protected readonly shifting = signal<string | null>(null);
+  protected readonly shiftError = signal<string | null>(null);
+  protected canShift = (d: Deadline) => !!d.dueDate && (d.flags.includes('overdue') || d.flags.includes('at_risk'));
+
+  /** Postpone (+7) or bring forward (-7) an overdue / at-risk phase; Jira phases are changed in Jira. */
+  protected async shift(d: Deadline, days: 7 | -7) {
+    this.shifting.set(d.id);
+    this.shiftError.set(null);
+    try {
+      await this.api.shiftDeadline(d.id, days);
+      this.data.reload();
+      this.plan.reload();
+      if (this.planView() === 'week') this.week.reload();
+    } catch (err) {
+      const msg = err instanceof HttpErrorResponse ? (err.error?.error ?? err.message) : String(err);
+      this.shiftError.set(`${d.epicKey ?? d.id}: ${msg}`);
+    } finally {
+      this.shifting.set(null);
+    }
+  }
 
   /** Toggle the phase list behind a KPI tile; the list then matches the tile's count. */
   protected showPhases(f: 'overdue' | 'at_risk') {

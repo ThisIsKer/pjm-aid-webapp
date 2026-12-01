@@ -252,6 +252,7 @@
           <label class="small muted"><input type="checkbox" [checked]="onlyMine()" (change)="onlyMine.set(!onlyMine())" /> {{ 'dash.onlyMine' | t }}</label>
         </div>
       </div>
+      @if (shiftError(); as e) { <div class="error small">{{ 'dash.shiftFailed' | t: { e } }} <button class="link small" (click)="shiftError.set(null)">✕</button></div> }
       <div class="scroll">
         @if (deadlines().length) {
           <ul class="deadline-list">
@@ -273,6 +274,12 @@
                 <div class="right">
                   <span class="badge" [class.red]="dl.flags.includes('overdue')">{{ dl.dueDate | date: 'dd/MM' : undefined : i18n.locale() }}</span>
                   <app-flag-badges [flags]="dl.flags" />
+                  @if (canShift(dl)) {
+                    <span class="shift-btns">
+                      <button class="small" [disabled]="shifting() !== null" (click)="shift(dl, -7)" [title]="'dash.shiftBack' | t">−1 {{ 'dash.week' | t }}</button>
+                      <button class="small" [disabled]="shifting() !== null" (click)="shift(dl, 7)" [title]="'dash.shiftFwd' | t">+1 {{ 'dash.week' | t }}</button>
+                    </span>
+                  }
                 </div>
               </li>
             }

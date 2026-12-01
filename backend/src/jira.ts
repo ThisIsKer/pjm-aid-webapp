@@ -314,3 +314,20 @@ export async function logWork(db: DatabaseSync, date: string, entries: { key: st
   }
   return { date, via: viaTempo ? 'tempo' : 'jira', results, loggedHours: results.filter((r) => r.ok).reduce((n, r) => n + r.hours, 0) };
 }
+
+/**
+ * Moves a phase's due date by `days` (±7 from the dashboard): Jira phases are changed in Jira first (personal API
+ * token), then locally so the dashboard follows right away; manual deadlines only locally. The start date is untouched.
+ */
+export async function shiftDueDate(db: DatabaseSync, id: string, days: number) {
+  const row = db.prepare('SELECT source, due_date AS dueDate FROM deadlines WHERE id = ?').get(id) as
+    { source: string; dueDate: string | null } | undefined;
+  if (!row) throw Object.assign(new Error('Phase not found'), { status: 404 });
+  if (!row.dueDate) throw Object.assign(new Error('The phase has no due date'), { status: 400 });
+  const dueDate = addDays(row.dueDate, days);
+  if (row.source === 'jira') {
+    await jira<null>(settings(db), `/rest/api/3/issue/${encodeURIComponent(id)}`, { method: 'PUT', body: { fields: { duedate: dueDate } } });
+  }
+  db.prepare(`UPDATE deadlines SET due_date = ?, updated_at = datetime('now') WHERE id = ?`).run(dueDate, id);
+  return { id, from: row.dueDate, dueDate };
+}

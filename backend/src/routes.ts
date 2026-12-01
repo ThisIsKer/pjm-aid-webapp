@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { getSpSettings, rootAvailable, saveSpSettings, scanLocalSharePoint } from './localsp.ts';
 import { loadTask, loadTasks } from './todo.ts';
-import { jiraStatus, logWork, saveJiraSettings, worklogProposal } from './jira.ts';
+import { jiraStatus, logWork, saveJiraSettings, shiftDueDate, worklogProposal } from './jira.ts';
 import { autoTodosEnabled, deleteAutoTodos, generateAutoTodos, loadAutoTodoRules, setAutoTodosEnabled, withAutoTitles } from './autotodo.ts';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { agentStatus, currentOrLastJob, recentJobs, startSync, type SyncMode, autoSync } from './agent.ts';
@@ -206,6 +206,17 @@ export function apiRouter(db: DatabaseSync, sharepoint?: { rescan: () => void })
       title: { col: 'title' }, dueDate: { col: 'due_date' }, state: { col: 'state' },
     });
     res.json(toApi(db.prepare('SELECT * FROM deadlines WHERE id = ?').get(id)));
+  });
+
+  /** Postpone (+7) / bring forward (-7) a phase by one week; Jira phases are updated in Jira too. */
+  r.post('/deadlines/:id/shift', async (req, res) => {
+    const days = Number((req.body as { days?: unknown }).days);
+    if (days !== 7 && days !== -7) return res.status(400).json({ error: 'days must be 7 or -7' });
+    try {
+      res.json(await shiftDueDate(db, param(req, 'id'), days));
+    } catch (err) {
+      res.status((err as { status?: number }).status ?? 500).json({ error: (err as Error).message });
+    }
   });
 
   // ---------- Mail triage ----------
