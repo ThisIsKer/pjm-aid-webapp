@@ -284,6 +284,25 @@ const MIGRATIONS: string[] = [
     applied      INTEGER NOT NULL DEFAULT 0
   );
   `,
+  /* v15 — secretary runs: "summary" mode (voice discussion summaries from the Riassumi button) */ `
+  CREATE TABLE secretary_jobs_v15 (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    mode         TEXT NOT NULL CHECK (mode IN ('ingest','recap','summary')),
+    status       TEXT NOT NULL CHECK (status IN ('running','ok','error')),
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT,
+    steps        TEXT NOT NULL DEFAULT '[]',
+    result_text  TEXT,
+    denials      TEXT NOT NULL DEFAULT '[]',
+    error        TEXT,
+    cost_usd     REAL,
+    applied      INTEGER NOT NULL DEFAULT 0
+  );
+  INSERT INTO secretary_jobs_v15 (id, mode, status, started_at, finished_at, steps, result_text, denials, error, cost_usd, applied)
+    SELECT id, mode, status, started_at, finished_at, steps, result_text, denials, error, cost_usd, applied FROM secretary_jobs;
+  DROP TABLE secretary_jobs;
+  ALTER TABLE secretary_jobs_v15 RENAME TO secretary_jobs;
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

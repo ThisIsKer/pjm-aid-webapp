@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { VoiceSettings, VoiceStatus } from './models';
+import type { SecretaryJob, VoiceSettings, VoiceStatus } from './models';
 
 /** Collects the microphone in blocks of 4096 samples and hands them to the page (runs on the audio thread). */
 const WORKLET = `
@@ -132,6 +132,8 @@ export class VoiceService {
   readonly pending = signal(0);
   /** Incremented when a new line was written: the Secretary page reloads the transcript. */
   readonly changed = signal(0);
+  /** Start / stop in progress: the button is disabled and the status poll must not reopen the microphone. */
+  readonly busy = signal<'starting' | 'stopping' | null>(null);
 
   private stream?: MediaStream;
   private ctx?: AudioContext;
@@ -157,41 +159,58 @@ export class VoiceService {
       this.status.set(s);
       if (!s.listening && (this.capturing() || this.otherTab())) this.stopCapture();
       // after a reload, or when the tab that had the microphone was closed
-      else if (s.listening && !this.capturing() && !this.stream) await this.startCapture();
+      else if (s.listening && !this.busy() && !this.capturing() && !this.stream) await this.startCapture();
+      // a meeting starts within the configured minutes: start listening (once per meeting, decided by the backend)
+      else if (s.autoStartDue && !s.listening && !this.busy()) await this.start(true);
     } catch {
       /* backend down: the pages show it */
     }
   }
 
   async toggle() {
+    if (this.busy()) return; // a start or stop is still running: ignore extra clicks
     if (this.needsGesture()) { await this.resume(); return; }
     this.listening() ? await this.stop() : await this.start();
   }
 
-  async start() {
+  async start(auto = false) {
     this.error.set(null);
-    // ask for the microphone first, inside the click: the browser shows its permission prompt here
-    if (!(await this.startCapture())) return;
+    this.busy.set('starting');
     try {
-      this.status.set(await firstValueFrom(this.http.post<VoiceStatus>('/api/voice/listen', { on: true })));
+      // ask for the microphone first, inside the click: the browser shows its permission prompt here
+      if (!(await this.startCapture())) return;
+      this.status.set(await firstValueFrom(this.http.post<VoiceStatus>('/api/voice/listen', { on: true, auto })));
     } catch (err: any) {
       this.error.set(err?.error?.error ?? String(err));
       this.stopCapture();
+    } finally {
+      this.busy.set(null);
     }
   }
 
   async stop() {
-    this.stopCapture();
+    this.busy.set('stopping');
     try {
+      this.stopCapture(); // the microphone closes now; the sentence in progress goes to the queue
+      // let the queued sentences reach Whisper before it is switched off (max 60 s)
+      for (let i = 0; i < 300 && (this.sending || this.queue.length); i++) await new Promise((r) => setTimeout(r, 200));
+      this.error.set(null);
       this.status.set(await firstValueFrom(this.http.post<VoiceStatus>('/api/voice/listen', { on: false })));
     } catch {
-      /* backend down */
+      /* backend down: it switches itself off after 3 minutes without heartbeats */
+    } finally {
+      this.busy.set(null);
     }
   }
 
   async saveSettings(body: Partial<VoiceSettings>) {
     this.status.set(await firstValueFrom(this.http.put<VoiceStatus>('/api/voice/settings', body)));
     if (!this.listening()) this.stopCapture();
+  }
+
+  /** "Riassumi": a secretary run that summarises the lines from..to (HH:MM:SS) of the day. */
+  summarize(date: string, from: string, to: string, lang: 'it' | 'en') {
+    return firstValueFrom(this.http.post<SecretaryJob>('/api/voice/summaries', { date, from, to, lang }));
   }
 
   deleteLine(date: string, index: number, time: string) {

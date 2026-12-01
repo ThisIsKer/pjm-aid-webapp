@@ -192,18 +192,30 @@ function cmdVoice(args) {
   const to = typeof args.to === 'string' ? Date.parse(args.to) : Date.now();
   if (Number.isNaN(from) || Number.isNaN(to)) { console.error('voice: --from / --to must be ISO date-times'); process.exit(1); }
   let n = 0;
+  // calendar context written by the app (data/voice/<date>.context.json): a header before each discussion
+  const header = (d) => {
+    const m = d.meeting;
+    if (!m) return `### ${d.from}–${d.to} · conversazione (nessuna riunione in calendario)`;
+    const proj = m.projects?.length ? `; cliente ${m.client}: ${m.projects.join(', ')}` : m.client ? `; cliente ${m.client}` : '';
+    return `### ${d.from}–${d.to} · riunione "${m.subject}" ${m.start.slice(0, 5)}–${m.end.slice(0, 5)} (org. ${m.organizer || '?'}, ${m.attendees} invitati${proj})`;
+  };
   const files = existsSync(VOICE) ? readdirSync(VOICE).filter((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort() : [];
   for (const f of files) {
     const date = f.slice(0, 10);
     if (Date.parse(`${date}T23:59:59`) < from || Date.parse(`${date}T00:00:00`) > to) continue;
     const lines = [];
+    const ctx = load(join(VOICE, `${date}.context.json`), null);
+    let shown = null;
     for (const l of readFileSync(join(VOICE, f), 'utf8').split(/\r?\n/)) {
       const m = /^- (\d\d:\d\d:\d\d) (.*)$/.exec(l);
       if (!m) continue;
       const t = Date.parse(`${date}T${m[1]}`); // local time
-      if (t >= from && t <= to) lines.push(`${m[1]} ${m[2]}`);
+      if (t < from || t > to) continue;
+      const d = ctx?.discussions?.find((x) => x.from <= m[1] && x.to >= m[1]);
+      if (d && d !== shown) { lines.push(header(d)); shown = d; }
+      lines.push(`${m[1]} ${m[2]}`);
     }
-    if (lines.length) { console.log(`## ${date}`); lines.forEach((l) => console.log(l)); n += lines.length; }
+    if (lines.length) { console.log(`## ${date}`); lines.forEach((l) => console.log(l)); n += lines.filter((l) => !l.startsWith("###")).length; }
   }
   console.log(`voice: ${n} lines · from ${isoLocal(new Date(from))} to ${isoLocal(new Date(to))}`);
 }

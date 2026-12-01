@@ -547,3 +547,23 @@ select.sec-side-select { width: 100%; text-transform: capitalize; }
 .voice-lines .time { flex-basis: 58px; }
 .voice-lines .what { flex: 1; }
 .voice-lines .link { flex-shrink: 0; align-self: flex-start; }
+
+.voice-disc { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.voice-disc.noaudio { border-style: dashed; display: flex; gap: 10px; }
+.voice-disc-head { display: flex; gap: 10px; }
+.voice-disc .time { flex: 0 0 74px; font-variant-numeric: tabular-nums; padding-top: 2px; }
+.voice-disc-head .what { min-width: 0; overflow-wrap: anywhere; }
+.voice-disc-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.voice-disc-actions .spacer { flex: 1; }
+.voice-summary { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.voice-summary p { margin: 4px 0; }
+.voice-sum-h { font-weight: 600; margin: 8px 0 2px; }
+.voice-sum-li { padding-left: 14px; position: relative; margin: 2px 0; }
+.voice-sum-li::before { content: '•'; position: absolute; left: 3px; }
+.voice-disc .voice-lines { margin-top: 6px; }
+
+/* start / stop in progress: grey, not clickable, small spinner over the microphone */
+.rail-btn.mic.busy { position: relative; background: var(--sidebar-active); color: var(--sidebar-text); cursor: progress; opacity: .85; }
+.rail-btn.mic .mic-spinner { position: absolute; right: 2px; bottom: 2px; width: 10px; height: 10px; border-width: 2px; }
+
+.voice-min { width: 64px; margin: 0 4px; }

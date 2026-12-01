@@ -23,11 +23,14 @@ export class App {
   protected readonly micTitle = computed(() => {
     const v = this.voice;
     const s = v.status();
+    if (v.busy() === 'stopping') return this.i18n.t('nav.voiceStopping', { n: v.pending() });
+    if (v.busy() === 'starting') return this.i18n.t('nav.voiceStarting');
     if (!v.listening()) return this.i18n.t('nav.voiceOff');
     if (v.needsGesture()) return this.i18n.t('nav.voiceResume');
     if (s?.server === 'starting') return this.i18n.t('nav.voiceStarting');
     if (s?.server === 'error') return this.i18n.t('nav.voiceError', { e: s.serverError });
     if (v.error()) return this.i18n.t('nav.voiceError', { e: v.error() });
+    if (s?.autoMeeting) return this.i18n.t('nav.voiceOnAuto', { m: s.autoMeeting.subject, n: s.today });
     return this.i18n.t('nav.voiceOn', { n: s?.today ?? 0 });
   });
   /** The navigation menu is hidden; the PJM aid logo opens it. */

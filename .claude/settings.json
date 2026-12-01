@@ -1,5 +1,5 @@
 {
-  "$comment": "Project permissions for the headless runs started by the app ('Sync now' → pjm-sync, 'Read mail and Teams' / 'Write the recap' → pjm-secretary) and for interactive sessions in this folder: read-only connector tools, the snapshot builder and the ledger tools, and file edits only under data/work, data/ledger/inbox, data/ledger/recaps and the personal 'PJM Management' folder (never its 'old' backups). Claude Code checks file paths only against Edit(...) rules.",
+  "$comment": "Project permissions for the headless runs started by the app ('Sync now' → pjm-sync, 'Read mail and Teams' / 'Write the recap' → pjm-secretary) and for interactive sessions in this folder: read-only connector tools, the snapshot builder and the ledger tools, and file edits only under data/work, data/ledger/inbox, data/ledger/recaps, data/voice/summaries (voice summaries) and the personal 'PJM Management' folder (never its 'old' backups). Claude Code checks file paths only against Edit(...) rules.",
   "permissions": {
     "allow": [
       "Skill(pjm-sync)",
@@ -19,6 +19,7 @@
       "mcp__claude_ai_Microsoft_365__read_resource",
       "Edit(./data/ledger/inbox/**)",
       "Edit(./data/ledger/recaps/**)",
+      "Edit(./data/voice/summaries/**)",
       "Edit(~/OneDrive - Archiva Group/Documents/PJM Management/**)",
       "Bash(node tools/secretary/ledger.mjs *)",
       "PowerShell(node tools/secretary/ledger.mjs *)",

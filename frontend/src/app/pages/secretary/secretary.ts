@@ -1,10 +1,10 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, input, signal, untracked, type WritableSignal } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
 import { I18n, TPipe } from '../../core/i18n';
-import type { SecEntry, SecEvent, SecProposal, SecRecap, SecRunReport, SecretaryJob, SecretaryOverview, VoiceLine } from '../../core/models';
+import type { SecEntry, SecEvent, SecProposal, SecRecap, SecRunReport, SecretaryJob, SecretaryOverview, VoiceDay, VoiceDiscussion, VoiceLine, VoiceMeeting } from '../../core/models';
 import { SecretaryService } from '../../core/secretary';
 import { VoiceService } from '../../core/voice';
 import { SyncProgress } from '../../shared/sync-progress';
@@ -63,13 +63,62 @@ export class SecretaryPage {
   protected readonly runs = httpResource<{ reports: SecRunReport[]; jobs: SecretaryJob[] }>(() =>
     this.tab() === 'runs' ? '/api/secretary/runs' : undefined);
   protected readonly showAppRuns = signal(false);
-  /** Voice transcripts of the selected day (data/voice/YYYY-MM-DD.md). */
-  protected readonly voiceLines = httpResource<{ date: string; lines: VoiceLine[] }>(() =>
-    this.tab() === 'voice' ? `/api/voice/transcripts?date=${this.day()}` : undefined);
+  /** Voice tab: the day's discussions matched with the calendar, meetings without audio, summaries. */
+  protected readonly voiceDay = httpResource<VoiceDay>(() =>
+    this.tab() === 'voice' ? `/api/voice/day?date=${this.day()}` : undefined);
+  /** Discussions and unrecorded meetings in time order. */
+  protected readonly voiceTimeline = computed(() => {
+    const v = this.voiceDay.value();
+    if (!v) return [];
+    return [
+      ...v.discussions.map((d) => ({ key: d.id, at: Date.parse(d.fromIso), d, m: null as VoiceMeeting | null })),
+      ...v.meetingsWithoutAudio.map((m) => ({ key: m.id, at: Date.parse(m.start), d: null as VoiceDiscussion | null, m })),
+    ].sort((x, y) => x.at - y.at);
+  });
+  protected readonly openLines = signal<ReadonlySet<string>>(new Set());
+  protected readonly openSummary = signal<ReadonlySet<string>>(new Set());
+  /** Discussion whose summary is being written. */
+  protected readonly summaryTarget = signal<string | null>(null);
+  protected readonly summarizing = computed(() => {
+    const j = this.sec.job();
+    return j?.status === 'running' && j.mode === 'summary' ? this.summaryTarget() : null;
+  });
   private readonly voiceReload = effect(() => {
     this.voice.changed();
-    untracked(() => this.voiceLines.reload());
+    this.sec.completed();
+    untracked(() => {
+      const target = this.summaryTarget();
+      if (target && this.sec.job()?.status !== 'running') { this.openSummary.update((s) => new Set(s).add(target)); this.summaryTarget.set(null); }
+      this.voiceDay.reload();
+    });
   });
+
+  protected toggle(set: WritableSignal<ReadonlySet<string>>, id: string) {
+    const n = new Set(set());
+    if (n.has(id)) n.delete(id); else n.add(id);
+    set.set(n);
+  }
+
+  protected async summarize(d: VoiceDiscussion) {
+    this.error.set(null);
+    this.summaryTarget.set(d.id);
+    try {
+      this.sec.track(await this.voice.summarize(this.day(), d.from, d.to, this.i18n.lang()));
+    } catch (err: any) {
+      this.summaryTarget.set(null);
+      this.error.set(err?.error?.error ?? String(err));
+    }
+  }
+
+  /** Light Markdown for summaries: headings, bullets, paragraphs (bold markers dropped). */
+  protected summaryBlocks(body: string) {
+    return body.split(/\r?\n/).filter((l) => l.trim()).map((l) => {
+      const text = l.replace(/\*\*(.+?)\*\*/g, '$1').trim();
+      if (/^#{1,6}\s/.test(text)) return { kind: 'h', text: text.replace(/^#+\s*/, '') };
+      if (/^[-*]\s/.test(text)) return { kind: 'li', text: text.replace(/^[-*]\s*/, '') };
+      return { kind: 'p', text };
+    });
+  }
 
   protected async deleteVoice(l: VoiceLine) {
     this.error.set(null);
@@ -78,7 +127,7 @@ export class SecretaryPage {
     } catch (err: any) {
       this.error.set(err?.error?.error ?? String(err));
     }
-    this.voiceLines.reload();
+    this.voiceDay.reload();
   }
 
   /** Id of the item / proposal being changed, and the last error. */

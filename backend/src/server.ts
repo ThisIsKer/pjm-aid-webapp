@@ -10,6 +10,7 @@ import { seedIfEmpty, syncDocTemplate } from './seed.ts';
 import { importSnapshotIfPresent } from './snapshot.ts';
 import { apiRouter } from './routes.ts';
 import { startVoiceWatchdog, voiceRouter } from './voice.ts';
+import { voiceDayRouter } from './voice-day.ts';
 import { watchLocalSharePoint } from './localsp.ts';
 import { generateAutoTodos, loadAutoTodoRules } from './autotodo.ts';
 
@@ -65,6 +66,7 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api/voice', voiceRouter(db));
+app.use('/api/voice', voiceDayRouter(db));
 app.use('/api', apiRouter(db, sharepoint));
 
 // Production mode: serve the built Angular app from the same port.

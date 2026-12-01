@@ -303,20 +303,41 @@ backend and **always off after a backend restart**. `backend/src/voice.ts`, `fro
   (subtitle credits, "thanks for watching", bare "grazie") and bracketed noise tags are dropped.
 - **Storage:** text only, appended to `data/voice/YYYY-MM-DD.md` as `- HH:MM:SS text` (local time). Audio never touches
   the disk. Lines can be deleted from the Secretary *Listening* tab.
+- **Automatic start / stop** (Settings): *start N minutes before each meeting* (default 5) — the backend reads
+  `calendar_events` and reports `autoStartDue` in `/voice/status`; the open page (polling every 10 s) starts listening
+  with `{ on: true, auto: true }`. Once per meeting: a meeting whose window (N min before → end) passed while listening
+  was on, or that was auto-started, is never auto-started again, so a manual stop sticks (in memory; cleared by a
+  backend restart). *Stop after M minutes without speech* (default 10, 0 = never): counted from the last transcribed
+  line, never before the start of a meeting that is due (waiting in the lobby). Needs the app open in the browser.
 - **Safety stop:** without segments or heartbeats for 3 minutes (tab closed, PC asleep) listening switches itself off
   and the whisper server is stopped. `stop-pjm.ps1` also stops a whisper server left on port 4311.
 - **Secretary:** `ledger.mjs voice` prints the lines since `lastRun.voice`; the pjm-secretary ingest turns them into
   items with source `{ kind: "voice", ref: "<date> <time>" }` and advances `lastRun.voice`.
 
-Settings live in `app_settings` (`voice.enabled`, `voice.language`, `voice.exe`, `voice.model`, `voice.threads`,
-`voice.url`); voice API calls don't trigger the registry export.
+- **Discussions and calendar** (`backend/src/voice-day.ts`): the day's lines are grouped into discussions and
+  matched with the Outlook meetings in `calendar_events` (synced by pjm-sync). A line belongs to the meeting it falls in
+  (5 min before the start to 10 min after the end; overlapping meetings → the one that started last); lines outside
+  meetings are split at pauses longer than 5 minutes. Meetings get a client and candidate projects from the client name
+  in the subject or an attendee's e-mail domain (common-word client names such as "Tecnica": domain only). The result is
+  also written to `data/voice/<date>.context.json`, so `ledger.mjs voice` prints a `###` calendar header before each
+  discussion. The Secretary *Listening* tab is a timeline: discussions (meeting or conversation, transcript, summary)
+  and the meetings of the day without audio.
+- **Riassumi:** starts a secretary run in mode `summary` (`secretary_jobs`, same runner as ingest/recap) with the window,
+  the calendar context and the output file in the prompt; the skill (`references/summary.md`) writes
+  `data/voice/summaries/<date>_<HHMMSS>-<HHMMSS>.md` (front matter + Summary / Discussed / Decisions / Actions / Open
+  questions / Technical details), a copy in the project's personal folder (`Riunioni\`), and applies a delta with the
+  items (source `voice`) and a `note_updated` event. A summary is shown on the discussion whose time range it overlaps;
+  "Redo summary" overwrites it.
 
-## 6. Database schema (v14)
+Settings live in `app_settings` (`voice.enabled`, `voice.language`, `voice.exe`, `voice.model`, `voice.threads`,
+`voice.url`, `voice.autoStart`, `voice.autoStartMinutes`, `voice.silenceStopMinutes`); voice API calls don't trigger the registry export.
+
+## 6. Database schema (v15)
 
 `projects` · `project_groups` · `project_files` · `todo_lists` · `todo_tasks` · `jira_epics` · `deadlines` (+ view `v_deadlines` resolving each phase's project through its epic) ·
 `mail_threads` · `calendar_events` · `doc_requirements` · `doc_template` · `sync_runs` · `sync_jobs` · `secretary_jobs` — see `backend/src/db.ts`.
 Migrations are append-only and tracked with `PRAGMA user_version` (v3 adds `projects.sharepoint_folder_uri`,
-`required_from` / `client_match` / `from_template`; v4 adds `sync_jobs` for "Sync now"; v5 adds `calendar_events`; v6 adds `project_groups` + `projects.group_id`; v7 adds `sync_jobs.origin` and `doc_requirements.found_path / found_modified_at / confirmed_at / confirmed_ref`; v8 adds `project_files`, `projects.files_scanned_at`, `doc_requirements.pinned`; v9 adds `app_settings`, `projects.files_source`, `doc_template.keywords`; v10 adds `todo_tasks` (and `todo_lists`, unused); v11 adds `auto_todo_log`; v12 adds `todo_tasks.auto_rule / auto_info / auto_project`; v13 adds `worklog_entries`; v14 adds `secretary_jobs`). Requirement id = `<projectId>--<slug(title)>`, which is the id
+`required_from` / `client_match` / `from_template`; v4 adds `sync_jobs` for "Sync now"; v5 adds `calendar_events`; v6 adds `project_groups` + `projects.group_id`; v7 adds `sync_jobs.origin` and `doc_requirements.found_path / found_modified_at / confirmed_at / confirmed_ref`; v8 adds `project_files`, `projects.files_scanned_at`, `doc_requirements.pinned`; v9 adds `app_settings`, `projects.files_source`, `doc_template.keywords`; v10 adds `todo_tasks` (and `todo_lists`, unused); v11 adds `auto_todo_log`; v12 adds `todo_tasks.auto_rule / auto_info / auto_project`; v13 adds `worklog_entries`; v14 adds `secretary_jobs`; v15 rebuilds it to allow mode `summary`). Requirement id = `<projectId>--<slug(title)>`, which is the id
 Claude reports back in `docChecks`.
 
 ## 7. Snapshot contract v2 (`data/inbox/snapshot.json`)
@@ -393,9 +414,11 @@ Full example: `docs/examples/snapshot.example.json`.
 | POST | `/secretary/items/:id/close` | `{ reason? }` → closes the item through `ledger.mjs apply` |
 | PATCH | `/secretary/proposals/:id` | `{ status: approved \| rejected \| pending, note? }` → records the decision through `ledger.mjs apply` (409 if already applied/rejected) |
 | GET | `/voice/status` | voice listening: settings, `listening`, whisper server state/error, exe/model found, lines today |
-| PUT | `/voice/settings` | `{ enabled?, language?, exe?, model?, threads?, url? }` (restarts the whisper server if listening) |
+| PUT | `/voice/settings` | `{ enabled?, language?, exe?, model?, threads?, url?, autoStart?, autoStartMinutes?, silenceStopMinutes? }` (restarts the whisper server if listening) |
 | POST | `/voice/listen` · `/voice/heartbeat` | `{ on }` start (spawns whisper) / stop (kills it) · keep-alive from the capturing tab → `{ listening }` |
 | POST | `/voice/segments` | body `audio/wav` (16 kHz mono), header `X-Voice-Start` → `{ text }` (null when dropped); 409 when not listening |
+| GET | `/voice/day?date=` | discussions (lines, matched meeting, summary) + meetings without audio; refreshes `<date>.context.json` |
+| POST | `/voice/summaries` | `{ date, from, to, lang }` (HH:MM:SS) → starts the summary run (202, secretary job; 409 if one is running) |
 | GET/DELETE | `/voice/transcripts?date=` · `/voice/transcripts/:date/:index?time=` | a day's lines / delete one line |
 | POST | `/secretary/run` · GET `/secretary/jobs/current` | `{ mode: ingest \| recap, lang }` — run the pjm-secretary skill headless (409 if one is running) · running or last run |
 

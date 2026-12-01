@@ -1,11 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { I18n, TPipe } from '../core/i18n';
 import { VoiceService } from '../core/voice';
 
 /** Settings → Voice listening: the feature switch, listening, language and the local whisper.cpp server. */
 @Component({
   selector: 'app-voice-settings',
-  imports: [TPipe],
+  imports: [TPipe, DatePipe],
   template: `
     <div class="card">
       <h2>{{ 'voice.title' | t }}</h2>
@@ -34,12 +35,39 @@ import { VoiceService } from '../core/voice';
                   }
                 } @else {
                   {{ 'voice.off' | t }}@if (s.stoppedReason === 'idle') { · {{ 'voice.idleStopped' | t }} }
+                  @if (s.stoppedReason === 'silence') { · {{ 'voice.silenceStopped' | t: { n: s.silenceStopMinutes } }} }
                 }
                 · {{ 'voice.today' | t: { n: s.today } }}
                 @if (voice.error(); as e) { <div class="red-text">{{ e }}</div> }
               </div>
             </div>
-            <button [class.primary]="!s.listening" (click)="voice.toggle()">{{ (s.listening ? 'voice.stop' : 'voice.start') | t }}</button>
+            <button [class.primary]="!s.listening" (click)="voice.toggle()" [disabled]="!!voice.busy()">
+              {{ (voice.busy() === 'stopping' ? 'voice.stopping' : voice.busy() === 'starting' ? 'voice.starting' : s.listening ? 'voice.stop' : 'voice.start') | t }}
+            </button>
+          </div>
+          <div class="setting">
+            <div>
+              <div class="label">{{ 'voice.autoStart' | t }}</div>
+              <div class="help">
+                {{ 'voice.autoStartHelp' | t }}
+                @if (s.autoStart && s.nextMeeting) { <div>{{ 'voice.nextMeeting' | t: { m: s.nextMeeting.subject, d: (s.nextMeeting.start | date: 'HH:mm' : undefined : i18n.locale()) } }}</div> }
+              </div>
+              <label class="small">{{ 'voice.minutesBefore' | t }}
+                <input type="number" min="0" max="30" class="voice-min" [value]="s.autoStartMinutes"
+                  (change)="voice.saveSettings({ autoStartMinutes: +$any($event.target).value })" /></label>
+            </div>
+            <div class="segmented">
+              <button [class.on]="s.autoStart" (click)="voice.saveSettings({ autoStart: true })">{{ 'common.on' | t }}</button>
+              <button [class.on]="!s.autoStart" (click)="voice.saveSettings({ autoStart: false })">{{ 'common.off' | t }}</button>
+            </div>
+          </div>
+          <div class="setting">
+            <div>
+              <div class="label">{{ 'voice.silenceStop' | t }}</div>
+              <div class="help">{{ 'voice.silenceStopHelp' | t }}</div>
+            </div>
+            <label class="small"><input type="number" min="0" max="240" class="voice-min" [value]="s.silenceStopMinutes"
+              (change)="voice.saveSettings({ silenceStopMinutes: +$any($event.target).value })" /> {{ 'voice.minutes' | t }}</label>
           </div>
           <div class="setting">
             <div>

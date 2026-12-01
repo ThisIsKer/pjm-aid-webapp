@@ -41,6 +41,12 @@ export class SecretaryService {
     }
   }
 
+  /** A run started elsewhere (the Riassumi button on the voice tab): follow it like the others. */
+  track(job: SecretaryJob) {
+    this.job.set(job);
+    this.follow();
+  }
+
   notifyChanged() {
     this.completed.update((n) => n + 1);
   }

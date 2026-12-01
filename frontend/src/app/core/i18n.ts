@@ -227,6 +227,20 @@ const IT: Dict = {
   'voice.saved': 'salvato', 'voice.delete': 'Elimina questa riga', 'voice.none': 'Nessuna trascrizione per questo giorno.', 'voice.pending': '{n} in trascrizione',
   'nav.voiceOff': 'Ascolto spento: clicca per avviarlo', 'nav.voiceOn': 'In ascolto ({n} righe oggi): clicca per fermarlo',
   'nav.voiceResume': 'Ascolto in pausa dal browser: clicca per riprendere', 'nav.voiceStarting': 'Avvio di Whisper…', 'nav.voiceError': 'Ascolto: {e}',
+  'sec.mode.summary': 'Riassunto ascolto', 'voice.meeting': 'Riunione', 'voice.talk': 'Conversazione', 'voice.attendees': '{n} invitati',
+  'voice.showSummary': 'Mostra riassunto', 'voice.hideSummary': 'Nascondi riassunto', 'voice.showLines': 'Trascrizione ({n})', 'voice.hideLines': 'Nascondi trascrizione',
+  'voice.summarize': 'Riassumi', 'voice.resummarize': 'Rifai riassunto', 'voice.summarizing': 'Riassunto in corso…',
+  'voice.summarizeHelp': 'Il segretario scrive il riassunto (con il contesto del calendario), registra azioni e decisioni nel registro e salva una copia nella cartella del progetto.',
+  'voice.noteSaved': 'copia salvata nella cartella del progetto', 'voice.noAudio': 'nessun audio',
+  'voice.noCalendar': 'Calendario non ancora sincronizzato: fai una sync per collegare le riunioni.',
+  'nav.voiceStopping': 'Arresto in corso: trascrivo le ultime frasi ({n})…', 'voice.stopping': 'Arresto in corso…', 'voice.starting': 'Avvio in corso…',
+  'voice.autoStart': 'Avvio automatico prima delle riunioni',
+  'voice.autoStartHelp': 'Avvia l\'ascolto prima di ogni riunione del calendario Outlook (sincronizzato da PJM sync), una volta per riunione: se lo fermi a mano non riparte. Funziona solo con PJM aid aperto nel browser.',
+  'voice.minutesBefore': 'Minuti prima dell\'inizio', 'voice.nextMeeting': 'Prossima: {m} alle {d}',
+  'voice.silenceStop': 'Stop automatico dopo silenzio', 'voice.minutes': 'minuti',
+  'voice.silenceStopHelp': 'Ferma l\'ascolto (e Whisper) dopo questi minuti senza parlato; 0 = mai. Prima dell\'inizio di una riunione il silenzio non conta.',
+  'voice.silenceStopped': 'fermato dopo {n} minuti di silenzio',
+  'nav.voiceOnAuto': 'In ascolto per «{m}» ({n} righe oggi): clicca per fermarlo',
 };
 
 const EN: Dict = {
@@ -452,6 +466,20 @@ const EN: Dict = {
   'voice.saved': 'saved', 'voice.delete': 'Delete this line', 'voice.none': 'No transcripts for this day.', 'voice.pending': '{n} being transcribed',
   'nav.voiceOff': 'Listening off: click to start', 'nav.voiceOn': 'Listening ({n} lines today): click to stop',
   'nav.voiceResume': 'Listening paused by the browser: click to resume', 'nav.voiceStarting': 'Starting Whisper…', 'nav.voiceError': 'Listening: {e}',
+  'sec.mode.summary': 'Listening summary', 'voice.meeting': 'Meeting', 'voice.talk': 'Conversation', 'voice.attendees': '{n} invitees',
+  'voice.showSummary': 'Show summary', 'voice.hideSummary': 'Hide summary', 'voice.showLines': 'Transcript ({n})', 'voice.hideLines': 'Hide transcript',
+  'voice.summarize': 'Summarise', 'voice.resummarize': 'Redo summary', 'voice.summarizing': 'Summarising…',
+  'voice.summarizeHelp': 'The secretary writes the summary (with the calendar context), records actions and decisions in the ledger and saves a copy in the project folder.',
+  'voice.noteSaved': 'copy saved in the project folder', 'voice.noAudio': 'no audio',
+  'voice.noCalendar': 'Calendar not synced yet: run a sync to link the meetings.',
+  'nav.voiceStopping': 'Stopping: transcribing the last sentences ({n})…', 'voice.stopping': 'Stopping…', 'voice.starting': 'Starting…',
+  'voice.autoStart': 'Automatic start before meetings',
+  'voice.autoStartHelp': 'Starts listening before every meeting in the Outlook calendar (synced by PJM sync), once per meeting: if you stop it by hand it does not restart. Works only while PJM aid is open in the browser.',
+  'voice.minutesBefore': 'Minutes before the start', 'voice.nextMeeting': 'Next: {m} at {d}',
+  'voice.silenceStop': 'Automatic stop after silence', 'voice.minutes': 'minutes',
+  'voice.silenceStopHelp': 'Stops listening (and Whisper) after these minutes without speech; 0 = never. Silence does not count before a meeting has started.',
+  'voice.silenceStopped': 'stopped after {n} minutes of silence',
+  'nav.voiceOnAuto': 'Listening for "{m}" ({n} lines today): click to stop',
 };
 
 const DICTS: Record<Lang, Dict> = { it: IT, en: EN };

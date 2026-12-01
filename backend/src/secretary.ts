@@ -366,18 +366,20 @@ export function decideSecretaryProposal(id: string, status: string, note?: strin
 }
 
 // ---------- "Ingest now" / "Recap now": the pjm-secretary skill through Claude Code ----------
-export type SecretaryMode = 'ingest' | 'recap';
+export type SecretaryMode = 'ingest' | 'recap' | 'summary';
 interface SecJob extends ClaudeRunState {
   id: number; mode: SecretaryMode; status: 'running' | 'ok' | 'error'; startedAt: string; finishedAt?: string; applied?: boolean;
 }
 
 const SCOPE: Record<SecretaryMode, string> = {
-  ingest: 'secretary ingest',
-  recap: 'secretary recap (riepilogo di fine giornata: ingest first, then the recap as in references/recap.md)',
+  ingest: 'secretary ingest.',
+  recap: 'secretary recap (riepilogo di fine giornata: ingest first, then the recap as in references/recap.md).',
+  summary: 'secretary summary as in references/summary.md.',
 };
-const prompt = (mode: SecretaryMode, lang: 'it' | 'en') =>
+/** task: the full request for modes that carry parameters (summary: window, calendar context, output file). */
+const prompt = (mode: SecretaryMode, lang: 'it' | 'en', task?: string) =>
   `Run the pjm-secretary skill (you are invoked headless by the PJM aid app in its repo folder, nobody can answer questions): ` +
-  `${SCOPE[mode]}. Write the final message in ${lang === 'en' ? 'English' : 'Italian'}.`;
+  `${task ?? SCOPE[mode]} Write the final message in ${lang === 'en' ? 'English' : 'Italian'}.`;
 
 /** Step code for a tool call (translated by the frontend: sec.step.<code>). */
 function stepOf(tool: string): string {
@@ -411,7 +413,7 @@ function reportSince(iso: string): boolean {
   return fs.readdirSync(dir('runs')).some((f) => f.endsWith('.md') && fs.statSync(dir('runs', f)).mtimeMs >= t);
 }
 
-export function startSecretary(db: DatabaseSync, mode: SecretaryMode, lang: 'it' | 'en' = 'it'): SecJob {
+export function startSecretary(db: DatabaseSync, mode: SecretaryMode, lang: 'it' | 'en' = 'it', task?: string): SecJob {
   if (current) throw Object.assign(new Error('A secretary run is already in progress'), { status: 409 });
   if (!agentStatus().available) throw Object.assign(new Error(`Claude Code not found ("${claudeBin()} --version" failed)`), { status: 503 });
   if (!fs.existsSync(config.ledgerTool)) throw Object.assign(new Error(`Ledger tool not found: ${config.ledgerTool}`), { status: 500 });
@@ -419,7 +421,7 @@ export function startSecretary(db: DatabaseSync, mode: SecretaryMode, lang: 'it'
   const startedAt = new Date().toISOString();
   const id = Number(db.prepare(`INSERT INTO secretary_jobs (mode, status, started_at) VALUES (?, 'running', ?)`).run(mode, startedAt).lastInsertRowid);
   const job: SecJob = { id, mode, status: 'running', startedAt, steps: [], denials: [] };
-  const child = runClaude(job, prompt(mode, lang), stepOf, () => {
+  const child = runClaude(job, prompt(mode, lang, task), stepOf, () => {
     job.finishedAt = new Date().toISOString();
     job.applied = reportSince(startedAt);
     job.status = job.error ? 'error' : 'ok';

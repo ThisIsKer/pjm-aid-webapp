@@ -20,10 +20,15 @@ $exe = @('whisper-server.exe', 'server.exe') | ForEach-Object { Join-Path $bin $
 if ($exe) {
   Write-Host "whisper.cpp already installed: $exe (delete tools\whisper\bin to reinstall)"
 } else {
-  $rel = Invoke-RestMethod 'https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest' -Headers @{ 'User-Agent' = 'pjm-aid' }
-  $pattern = switch ($Build) { 'cpu' { '^whisper-bin-x64\.zip$' } 'blas' { '^whisper-blas-bin-x64\.zip$' } 'cuda' { '^whisper-cublas-.*-bin-x64\.zip$' } }
-  $asset = $rel.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
-  if (-not $asset) { throw "No '$Build' Windows build in whisper.cpp release $($rel.tag_name): download it from https://github.com/ggml-org/whisper.cpp/releases and unzip it into $bin" }
+  # Tagged versions (v1.9.x) carry no files: the Windows zips are on the automatic "bNNNN" builds -> newest release that has one
+  $releases = Invoke-RestMethod 'https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=20' -Headers @{ 'User-Agent' = 'pjm-aid' }
+  $pattern = switch ($Build) { 'cpu' { '^whisper-bin-x64\.zip$' } 'blas' { '^whisper-blas-bin-x64\.zip$' } 'cuda' { '^whisper-(bin-win-cuda-.*-x64|cublas-.*-bin-x64)\.zip$' } }
+  $rel = $null; $asset = $null
+  foreach ($r in $releases) {
+    $asset = $r.assets | Where-Object { $_.name -match $pattern } | Select-Object -First 1
+    if ($asset) { $rel = $r; break }
+  }
+  if (-not $asset) { throw "No '$Build' Windows build in the last 20 whisper.cpp releases: download it from https://github.com/ggml-org/whisper.cpp/releases and unzip it into $bin" }
   Write-Host "Downloading whisper.cpp $($rel.tag_name) ($($asset.name))..."
   $zip = Join-Path $env:TEMP $asset.name
   $tmp = Join-Path $env:TEMP 'pjm-whisper'

@@ -264,7 +264,7 @@ export interface SecDocChange {
 }
 
 export interface SecretaryJob {
-  id: number; mode: 'ingest' | 'recap'; status: 'running' | 'ok' | 'error'; startedAt: string; finishedAt?: string | null;
+  id: number; mode: 'ingest' | 'recap' | 'summary'; status: 'running' | 'ok' | 'error'; startedAt: string; finishedAt?: string | null;
   steps: { at: string; label: string; count: number }[]; resultText?: string | null; denials: string[]; error?: string | null;
   costUsd?: number | null; applied?: boolean;
 }
@@ -293,10 +293,26 @@ export interface SecRecap {
 export interface SecEvent { at: string; kind: string; projectId: string; projectName: string | null; appProjectId: string | null; ref?: string; text: string; link: string | null }
 export interface SecRunReport { file: string; mode: string | null; at: string | null; fromApp: boolean; text: string }
 
-export interface VoiceSettings { enabled: boolean; language: string; exe: string; model: string; threads: number; url: string }
+export interface VoiceSettings {
+  enabled: boolean; language: string; exe: string; model: string; threads: number; url: string;
+  autoStart: boolean; autoStartMinutes: number; silenceStopMinutes: number;
+}
 export interface VoiceStatus extends VoiceSettings {
   listening: boolean; stoppedReason: string | null; server: 'stopped' | 'starting' | 'ready' | 'error'; serverError: string | null;
   exeFound: string | null; modelFound: string | null; defaultsDir: string; port: number; today: number;
   lastText: string | null; lastAt: string | null; voiceDir: string;
+  autoStartDue: { id: string; subject: string; start: string } | null;
+  autoMeeting: { subject: string; start: string } | null;
+  nextMeeting: { subject: string; start: string } | null;
 }
 export interface VoiceLine { index: number; time: string; text: string }
+export interface VoiceMeeting {
+  id: string; subject: string; start: string; end: string; organizerName: string | null; attendees: string[];
+  webLink: string | null; isOrganizer: boolean; client: string | null; projects: { id: string; name: string }[];
+}
+export interface VoiceSummary { file: string; title: string; from: string; to: string; project: string | null; note: string | null; createdAt: string; body: string }
+export interface VoiceDiscussion {
+  id: string; from: string; to: string; fromIso: string; toIso: string; meeting: VoiceMeeting | null;
+  lines: VoiceLine[]; words: number; summary: VoiceSummary | null;
+}
+export interface VoiceDay { date: string; discussions: VoiceDiscussion[]; meetingsWithoutAudio: VoiceMeeting[]; calendarSynced: boolean }

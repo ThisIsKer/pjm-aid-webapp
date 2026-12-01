@@ -29,7 +29,14 @@ export interface VoiceSettings {
   threads: number;
   /** An already running whisper.cpp server (http://host:port); when set, nothing is started here. */
   url: string;
+  /** Start listening automatically this many minutes before each Outlook meeting (the app must be open in the browser). */
+  autoStart: boolean;
+  autoStartMinutes: number;
+  /** Stop listening after this many minutes without speech (0 = never). Not counted before a meeting has started. */
+  silenceStopMinutes: number;
 }
+
+interface CalMeeting { id: string; subject: string; start: number; end: number }
 
 export interface VoiceLine { index: number; time: string; text: string }
 
@@ -52,6 +59,15 @@ const state = {
   lastText: null as string | null,
   lastAt: null as string | null,
   dropped: 0,
+  /** Transcriptions under way: stopping waits for them before killing the server. */
+  inflight: 0,
+  /** Last transcribed speech (or the start of listening): measures the silence for the automatic stop. */
+  lastSpeech: 0,
+  /** Meetings already covered (listening was on during their window, or auto-started): never auto-started again. */
+  handled: new Set<string>(),
+  /** Meeting that triggered the last automatic start. */
+  autoMeeting: null as CalMeeting | null,
+  pendingKill: null as (() => void) | null,
 };
 
 // ---------- settings ----------
@@ -71,6 +87,9 @@ export function getVoiceSettings(db: DatabaseSync): VoiceSettings {
     model: getSetting(db, 'model') ?? '',
     threads: Number(getSetting(db, 'threads')) || defaultThreads(),
     url: getSetting(db, 'url') ?? '',
+    autoStart: getSetting(db, 'autoStart') === '1',
+    autoStartMinutes: Number(getSetting(db, 'autoStartMinutes') ?? 5),
+    silenceStopMinutes: Number(getSetting(db, 'silenceStopMinutes') ?? 10),
   };
 }
 
@@ -164,12 +183,61 @@ function stopChild() {
 function stopServer() {
   state.server = 'stopped';
   state.ready = null;
-  stopChild();
+  const c = state.child;
+  state.child = null;
+  if (!c) return;
+  const kill = () => { state.pendingKill = null; if (c.exitCode === null) c.kill(); };
+  // the last sentence may still be in Whisper: let it finish (max 60 s), then stop the server
+  if (state.inflight === 0) kill();
+  else { state.pendingKill = kill; setTimeout(kill, 60_000).unref(); }
 }
 
-export function setListening(db: DatabaseSync, on: boolean, reason: string | null = null) {
+// ---------- calendar: automatic start before meetings, silence stop ----------
+
+/** Outlook meetings (calendar_events, synced by pjm-sync) overlapping [from, to]: not cancelled, not all-day, not "free". */
+function meetingsBetween(db: DatabaseSync, from: number, to: number): CalMeeting[] {
+  const rows = db.prepare(`SELECT id, subject, start_at, end_at FROM calendar_events WHERE start_at < ? AND end_at > ?
+    AND is_cancelled = 0 AND is_all_day = 0 AND COALESCE(show_as, '') <> 'free' ORDER BY start_at`)
+    .all(new Date(to).toISOString(), new Date(from).toISOString()) as { id: string; subject: string; start_at: string; end_at: string }[];
+  return rows.map((r) => ({ id: r.id, subject: r.subject, start: Date.parse(r.start_at), end: Date.parse(r.end_at) }));
+}
+
+/** Meetings whose window (N minutes before the start → the end) contains now. */
+function dueMeetings(db: DatabaseSync, s: VoiceSettings, now = Date.now()): CalMeeting[] {
+  const lead = Math.max(0, s.autoStartMinutes) * 60_000;
+  return meetingsBetween(db, now, now + lead).filter((m) => now >= m.start - lead && now < m.end);
+}
+
+/** The meeting the page should start listening for now, if any (the page polls the status every 10 s). */
+function autoStartDue(db: DatabaseSync, s: VoiceSettings): CalMeeting | null {
+  if (!s.enabled || !s.autoStart || state.listening) return null;
+  return dueMeetings(db, s).find((m) => !state.handled.has(m.id)) ?? null;
+}
+
+/** Every 30 s: mark the meetings covered while listening, stop after the configured silence. */
+function calendarTick(db: DatabaseSync) {
+  if (!state.listening) return;
+  const s = getVoiceSettings(db);
+  const now = Date.now();
+  const due = dueMeetings(db, s, now);
+  for (const m of due) state.handled.add(m.id);
+  if (s.silenceStopMinutes > 0) {
+    // before a meeting has started (waiting in the lobby) silence does not count
+    const floor = Math.max(state.lastSpeech, ...due.filter((m) => m.start > now - s.silenceStopMinutes * 60_000).map((m) => m.start));
+    if (now - floor > s.silenceStopMinutes * 60_000) setListening(db, false, 'silence');
+  }
+}
+
+export function setListening(db: DatabaseSync, on: boolean, reason: string | null = null, auto = false) {
   const s = getVoiceSettings(db);
   if (on && !s.enabled) throw Object.assign(new Error('Voice listening is disabled (Settings → Voice)'), { status: 400 });
+  if (on && !state.listening) {
+    state.lastSpeech = Date.now();
+    state.autoMeeting = auto ? autoStartDue(db, s) : null;
+    // starting by hand also covers the meetings due now: no automatic restart for them after a stop
+    for (const m of dueMeetings(db, s)) state.handled.add(m.id);
+  }
+  if (!on && state.listening) for (const m of dueMeetings(db, s)) state.handled.add(m.id);
   state.listening = on;
   state.stoppedReason = on ? null : reason;
   state.lastSeen = Date.now();
@@ -177,13 +245,14 @@ export function setListening(db: DatabaseSync, on: boolean, reason: string | nul
     if (state.server === 'error') stopServer();
     startServer(s);
   } else stopServer();
-  console.log(`[voice] listening ${on ? 'on' : `off${reason ? ` (${reason})` : ''}`}`);
+  console.log(`[voice] listening ${on ? `on${state.autoMeeting && auto ? ` (automatic: ${state.autoMeeting.subject})` : ''}` : `off${reason ? ` (${reason})` : ''}`}`);
 }
 
 /** Switch off when the page stopped talking to us (tab closed, PC asleep): frees the CPU and RAM whisper uses. */
 export function startVoiceWatchdog(db: DatabaseSync) {
   setInterval(() => {
     if (state.listening && Date.now() - state.lastSeen > IDLE_STOP_MS) setListening(db, false, 'idle');
+    try { calendarTick(db); } catch (err) { console.error('[voice] calendar:', (err as Error).message); }
   }, 30_000).unref();
   const stop = () => stopChild();
   process.on('exit', stop);
@@ -212,12 +281,17 @@ export function cleanTranscript(raw: string): string | null {
   return t;
 }
 
+const appendListeners: ((date: string) => void)[] = [];
+/** Called with the day after every new line (voice-day.ts keeps the calendar context file current). */
+export function onLineAppended(fn: (date: string) => void) { appendListeners.push(fn); }
+
 function appendLine(start: Date, text: string) {
   fs.mkdirSync(config.voiceDir, { recursive: true });
   const date = localDate(start);
   const file = dayFile(date);
   const head = fs.existsSync(file) ? '' : `# Ascolto vocale ${date}\n\n`;
   fs.appendFileSync(file, `${head}- ${localTime(start)} ${text}\n`, 'utf8');
+  for (const fn of appendListeners) fn(date);
 }
 
 export function readDay(date: string): VoiceLine[] {
@@ -258,6 +332,20 @@ async function transcribe(db: DatabaseSync, wav: Buffer, start: Date): Promise<s
     if (state.server === 'starting' && state.ready) await state.ready;
     if ((state.server as ServerState) !== 'ready') throw Object.assign(new Error(state.serverError ?? 'Whisper server not running'), { status: 503 });
   }
+  state.inflight++;
+  try {
+    return await inference(s, wav, start);
+  } catch (err) {
+    const e = err as Error & { status?: number };
+    if (e.status) throw e;
+    throw Object.assign(new Error(`Whisper server not reachable (${e.message})`), { status: 503 });
+  } finally {
+    state.inflight--;
+    if (state.inflight === 0) state.pendingKill?.();
+  }
+}
+
+async function inference(s: VoiceSettings, wav: Buffer, start: Date): Promise<string | null> {
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'segment.wav');
   form.append('response_format', 'json');
@@ -270,6 +358,7 @@ async function transcribe(db: DatabaseSync, wav: Buffer, start: Date): Promise<s
   const text = cleanTranscript(body.text ?? '');
   if (!text) { state.dropped++; return null; }
   appendLine(start, text);
+  state.lastSpeech = Date.now();
   state.lastText = text;
   state.lastAt = start.toISOString();
   return text;
@@ -293,6 +382,13 @@ export function voiceStatus(db: DatabaseSync) {
     today: readDay(localDate(new Date())).length,
     lastText: state.lastText, lastAt: state.lastAt,
     voiceDir: config.voiceDir,
+    autoStartDue: (() => { const m = autoStartDue(db, s); return m && { id: m.id, subject: m.subject, start: new Date(m.start).toISOString() }; })(),
+    autoMeeting: state.listening && state.autoMeeting ? { subject: state.autoMeeting.subject, start: new Date(state.autoMeeting.start).toISOString() } : null,
+    nextMeeting: (() => {
+      const now = Date.now();
+      const m = meetingsBetween(db, now, now + 12 * 3600_000).find((x) => x.start > now);
+      return m ? { subject: m.subject, start: new Date(m.start).toISOString() } : null;
+    })(),
   };
 }
 
@@ -315,6 +411,9 @@ export function voiceRouter(db: DatabaseSync): Router {
     if (typeof b.exe === 'string') setSetting(db, 'exe', b.exe.trim().replace(/^"|"$/g, ''));
     if (typeof b.model === 'string') setSetting(db, 'model', b.model.trim().replace(/^"|"$/g, ''));
     if (typeof b.url === 'string') setSetting(db, 'url', b.url.trim());
+    if (typeof b.autoStart === 'boolean') setSetting(db, 'autoStart', b.autoStart ? '1' : '0');
+    if (b.autoStartMinutes !== undefined) setSetting(db, 'autoStartMinutes', String(Math.max(0, Math.min(30, Math.round(Number(b.autoStartMinutes)) || 0))));
+    if (b.silenceStopMinutes !== undefined) setSetting(db, 'silenceStopMinutes', String(Math.max(0, Math.min(240, Math.round(Number(b.silenceStopMinutes)) || 0))));
     if (b.threads !== undefined) setSetting(db, 'threads', String(Math.max(1, Math.min(32, Number(b.threads) || defaultThreads()))));
     const after = getVoiceSettings(db);
     if (!after.enabled && state.listening) setListening(db, false);
@@ -327,7 +426,8 @@ export function voiceRouter(db: DatabaseSync): Router {
 
   r.post('/listen', (req, res) => {
     try {
-      setListening(db, !!(req.body as { on?: boolean } | undefined)?.on);
+      const b = (req.body ?? {}) as { on?: boolean; auto?: boolean };
+      setListening(db, !!b.on, null, !!b.auto);
       res.json(voiceStatus(db));
     } catch (err) { fail(res, err); }
   });

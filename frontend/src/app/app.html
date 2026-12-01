@@ -11,15 +11,17 @@
       <a class="rail-btn" routerLink="/secretary" [title]="'nav.secRunning' | t"><span class="spinner sec" aria-hidden="true"></span></a>
     }
     @if (voice.enabled()) {
-      <button class="rail-btn mic" [class.on]="voice.listening()" [class.speaking]="voice.speaking()"
+      <button class="rail-btn mic" [class.on]="voice.listening() && !voice.busy()" [class.speaking]="voice.speaking()"
+        [class.busy]="!!voice.busy()" [disabled]="!!voice.busy()" [attr.aria-busy]="!!voice.busy()"
         [class.warn]="voice.needsGesture() || voice.status()?.server === 'starting'"
         [class.err]="voice.listening() && (voice.status()?.server === 'error' || !!voice.error())"
         (click)="voice.toggle()" [title]="micTitle()" [attr.aria-label]="micTitle()" [attr.aria-pressed]="voice.listening()">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect x="9" y="3" width="6" height="11" rx="3" />
           <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-          @if (!voice.listening()) { <path d="M4 4l16 16" /> }
+          @if (!voice.listening() && !voice.busy()) { <path d="M4 4l16 16" /> }
         </svg>
+        @if (voice.busy()) { <span class="spinner mic-spinner" aria-hidden="true"></span> }
       </button>
     }
     <a class="rail-btn gear" routerLink="/settings" routerLinkActive="active" [title]="'nav.settings' | t" [attr.aria-label]="'nav.settings' | t">
