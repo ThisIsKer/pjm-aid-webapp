@@ -14,7 +14,7 @@ export class Api {
 
   /** Move a phase's due date by one week (days = 7 or -7); Jira phases are changed in Jira. */
   shiftDeadline(id: string, days: 7 | -7) {
-    return firstValueFrom(this.http.post<{ id: string; from: string; dueDate: string }>(
+    return firstValueFrom(this.http.post<{ id: string; from: string; dueDate: string; planningEnd: string | null; warning?: string }>(
       `/api/deadlines/${encodeURIComponent(id)}/shift`, { days }));
   }
 

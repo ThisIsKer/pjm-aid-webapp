@@ -253,6 +253,7 @@
         </div>
       </div>
       @if (shiftError(); as e) { <div class="error small">{{ 'dash.shiftFailed' | t: { e } }} <button class="link small" (click)="shiftError.set(null)">✕</button></div> }
+      @if (shiftWarning(); as e) { <div class="note small">{{ 'dash.shiftPartial' | t: { e } }} <button class="link small" (click)="shiftWarning.set(null)">✕</button></div> }
       <div class="scroll">
         @if (deadlines().length) {
           <ul class="deadline-list">

@@ -244,11 +244,12 @@ Authentication (Settings → Jira): Atlassian e-mail + **Jira API token** (alway
 the local database (`data/`, git-ignored) and are never returned by the API. Claude is not involved: logging is
 deterministic and instant, and works without a sync.
 
-**Moving a phase by a week** — on the dashboard's deadlines card, overdue and at-risk phases (the lists behind the two
-KPI tiles) show *−1 wk* / *+1 wk*. `POST /deadlines/:id/shift { days: ±7 }` updates a Jira phase's due date in Jira
-(`PUT /rest/api/3/issue/{key}` with `fields.duedate`, same Jira API token) and then the local row, so the dashboard
-follows at once and the next sync brings back the same date; manual deadlines change only locally. Start dates are
-not touched.
+**Moving a phase by a week** — every phase in the dashboard's deadlines card shows *−1 wk* / *+1 wk* (the overdue
+and at-risk KPI tiles filter the card to those phases). `POST /deadlines/:id/shift { days: ±7 }` reads the Jira phase's
+`duedate` and Planning End (`customfield_11906`), moves both by the same days (Planning End only when set) with
+`PUT /rest/api/3/issue/{key}` (same Jira API token; if Planning End is not editable the due date still moves and a
+warning is shown), then updates the local row so the dashboard follows at once; manual deadlines change only
+locally. Start dates (`customfield_11738`, Planning Start) are not touched.
 
 ## 5b. Secretary page
 

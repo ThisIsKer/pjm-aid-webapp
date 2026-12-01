@@ -125,20 +125,23 @@ export class DashboardPage {
   /** Phase being moved by a week (buttons disabled meanwhile) and the last error. */
   protected readonly shifting = signal<string | null>(null);
   protected readonly shiftError = signal<string | null>(null);
-  protected canShift = (d: Deadline) => !!d.dueDate && (d.flags.includes('overdue') || d.flags.includes('at_risk'));
+  protected readonly shiftWarning = signal<string | null>(null);
+  protected canShift = (d: Deadline) => !!d.dueDate;
 
-  /** Postpone (+7) or bring forward (-7) an overdue / at-risk phase; Jira phases are changed in Jira. */
+  /** Postpone (+7) or bring forward (-7) a phase; Jira phases are changed in Jira (due date + Planning End). */
   protected async shift(d: Deadline, days: 7 | -7) {
     this.shifting.set(d.id);
     this.shiftError.set(null);
+    this.shiftWarning.set(null);
     try {
-      await this.api.shiftDeadline(d.id, days);
+      const r = await this.api.shiftDeadline(d.id, days);
+      if (r.warning) this.shiftWarning.set(`${d.id}: ${r.warning}`);
       this.data.reload();
       this.plan.reload();
       if (this.planView() === 'week') this.week.reload();
     } catch (err) {
       const msg = err instanceof HttpErrorResponse ? (err.error?.error ?? err.message) : String(err);
-      this.shiftError.set(`${d.epicKey ?? d.id}: ${msg}`);
+      this.shiftError.set(`${d.id}: ${msg}`);
     } finally {
       this.shifting.set(null);
     }
