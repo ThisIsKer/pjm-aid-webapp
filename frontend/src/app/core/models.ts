@@ -82,6 +82,10 @@ export interface Deadline {
   flags: Flag[];
 }
 
+/** A Jira phase as returned by the complete-phase endpoints. */
+export interface PhaseRef { key: string; summary: string; startDate: string | null; status: string | null }
+export interface CompletePreview { id: string; summary: string; nextStart: string | null; toStart: PhaseRef[]; running: PhaseRef[] }
+
 export type MailCategory = 'needs_reply' | 'waiting' | 'fyi';
 
 export interface MailThread {

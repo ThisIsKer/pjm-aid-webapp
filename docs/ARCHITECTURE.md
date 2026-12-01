@@ -251,6 +251,14 @@ and at-risk KPI tiles filter the card to those phases). `POST /deadlines/:id/shi
 warning is shown), then updates the local row so the dashboard follows at once; manual deadlines change only
 locally. Start dates (`customfield_11738`, Planning Start) are not touched.
 
+**Completing a phase** — overdue and at-risk phases also show *✓ Complete*. `GET /deadlines/:id/complete` is a dry run
+shown inline for confirmation; `POST` does it: the phase goes to a "done" status (Jira transition whose target is in
+the *done* category, e.g. Completato) and the phases **next in line** go to *In Corso*. Next in line = among the epic's
+other open phases (`parent = EPIC AND statusCategory != Done`), those with the earliest start date after this phase's
+start — all of them when they share that date. Of that group only the ones still *to do* are started (the ones
+already in progress are listed, STANDBY is never chosen); later phases are left alone. Local rows are updated right
+away (done phase leaves the dashboard). Manual deadlines are only marked done.
+
 ## 5b. Secretary page
 
 The `pjm-secretary` skill (`.claude/skills/pjm-secretary/`) keeps a **ledger** in `data/ledger/` (git-ignored): per
@@ -396,6 +404,7 @@ Full example: `docs/examples/snapshot.example.json`.
 | POST | `/projects/:id/deadlines` | add a manual deadline |
 | PATCH | `/deadlines/:id` | edit a manual deadline (Jira phases are edited in Jira) |
 | POST | `/deadlines/:id/shift` | move the due date by `{ days: 7 }` or `{ days: -7 }` (Jira phases: written to Jira first) |
+| GET/POST | `/deadlines/:id/complete` | dry run / complete the phase in Jira and start the next phase(s) in line |
 | GET | `/mail?category=needs_reply&state=all` | triage list (snoozed items return when due) |
 | PATCH | `/mail/:id` | done / snooze / re-assign project |
 | GET | `/week?date=` | week plan: 5 working days with each day's activities (burnt-down estimates), hours and meetings |

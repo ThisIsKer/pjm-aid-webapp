@@ -464,6 +464,8 @@ button.small { font-size: 12px; padding: 3px 8px; }
 button.kpi { font: inherit; text-align: left; cursor: pointer; }
 button.kpi:hover { border-color: var(--accent); color: inherit; }
 .shift-btns { display: inline-flex; gap: 4px; }
+.deadline-list li.confirm-complete { background: var(--note-bg); border-radius: var(--radius); padding: 8px 10px; }
+.deadline-list li.confirm-complete .right { flex-direction: row; align-items: flex-start; }
 .shift-btns button { padding: 1px 6px; }
 button.kpi.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .sec-layout { grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 430px); }

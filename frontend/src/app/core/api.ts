@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob } from './models';
+import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob } from './models';
 
 /** Write operations. Reads use httpResource() directly in the pages. */
 @Injectable({ providedIn: 'root' })
@@ -16,6 +16,17 @@ export class Api {
   shiftDeadline(id: string, days: 7 | -7) {
     return firstValueFrom(this.http.post<{ id: string; from: string; dueDate: string; planningEnd: string | null; warning?: string }>(
       `/api/deadlines/${encodeURIComponent(id)}/shift`, { days }));
+  }
+
+  /** Dry run of "complete phase": the phase(s) next in line that would be started. */
+  completePreview(id: string) {
+    return firstValueFrom(this.http.get<CompletePreview>(`/api/deadlines/${encodeURIComponent(id)}/complete`));
+  }
+
+  /** Complete a phase in Jira and start the phase(s) next in line. */
+  completePhase(id: string) {
+    return firstValueFrom(this.http.post<{ id: string; status: string; started: (PhaseRef & { ok: boolean; error?: string })[] }>(
+      `/api/deadlines/${encodeURIComponent(id)}/complete`, {}));
   }
 
   updateMail(id: string, body: Partial<Pick<MailThread, 'userState' | 'snoozedUntil' | 'projectId'>>) {

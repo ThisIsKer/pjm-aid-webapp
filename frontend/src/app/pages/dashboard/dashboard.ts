@@ -5,7 +5,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
 import { I18n, TPipe, jiraReason } from '../../core/i18n';
-import type { Dashboard, DayPlan, Deadline, Flag, Meeting, Project, ProjectGroup, Rag, WeekPlan } from '../../core/models';
+import type { CompletePreview, Dashboard, DayPlan, Deadline, Flag, Meeting, Project, ProjectGroup, Rag, WeekPlan } from '../../core/models';
 import { FlagBadges } from '../../shared/flag-badges';
 import { RagDot } from '../../shared/rag-dot';
 import { SecretaryService } from '../../core/secretary';
@@ -145,6 +145,49 @@ export class DashboardPage {
     } finally {
       this.shifting.set(null);
     }
+  }
+
+  /** Complete an overdue / at-risk phase and start the next one(s) in line, after an inline confirmation. */
+  protected readonly completing = signal<string | null>(null);
+  protected readonly confirmComplete = signal<CompletePreview | null>(null);
+  protected readonly completeDone = signal<string | null>(null);
+  protected canComplete = (d: Deadline) => d.flags.includes('overdue') || d.flags.includes('at_risk');
+
+  protected async askComplete(d: Deadline) {
+    this.completing.set(d.id);
+    this.shiftError.set(null);
+    this.completeDone.set(null);
+    try {
+      this.confirmComplete.set(await this.api.completePreview(d.id));
+    } catch (err) {
+      this.shiftError.set(`${d.id}: ${this.errText(err)}`);
+    } finally {
+      this.completing.set(null);
+    }
+  }
+
+  protected async complete(p: CompletePreview) {
+    this.completing.set(p.id);
+    try {
+      const r = await this.api.completePhase(p.id);
+      this.confirmComplete.set(null);
+      const ok = r.started.filter((x) => x.ok).map((x) => x.key);
+      const ko = r.started.filter((x) => !x.ok);
+      this.completeDone.set(this.i18n.t('dash.completed', { k: p.id, s: r.status })
+        + (ok.length ? ' · ' + this.i18n.t('dash.startedList', { l: ok.join(', ') }) : ''));
+      if (ko.length) this.shiftError.set(ko.map((x) => x.error ?? x.key).join(' · '));
+      this.reload();
+    } catch (err) {
+      this.shiftError.set(`${p.id}: ${this.errText(err)}`);
+    } finally {
+      this.completing.set(null);
+    }
+  }
+
+  protected runningName = (p: { summary: string; status: string | null }) => `${p.summary}${p.status ? ` (${p.status})` : ''}`;
+
+  private errText(err: unknown) {
+    return err instanceof HttpErrorResponse ? (err.error?.error ?? err.message) : String(err);
   }
 
   /** Toggle the phase list behind a KPI tile; the list then matches the tile's count. */

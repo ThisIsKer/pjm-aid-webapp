@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { getSpSettings, rootAvailable, saveSpSettings, scanLocalSharePoint } from './localsp.ts';
 import { loadTask, loadTasks } from './todo.ts';
-import { jiraStatus, logWork, saveJiraSettings, shiftDueDate, worklogProposal } from './jira.ts';
+import { completePhase, completePreview, jiraStatus, logWork, saveJiraSettings, shiftDueDate, worklogProposal } from './jira.ts';
 import { autoTodosEnabled, deleteAutoTodos, generateAutoTodos, loadAutoTodoRules, setAutoTodosEnabled, withAutoTitles } from './autotodo.ts';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { agentStatus, currentOrLastJob, recentJobs, startSync, type SyncMode, autoSync } from './agent.ts';
@@ -214,6 +214,22 @@ export function apiRouter(db: DatabaseSync, sharepoint?: { rescan: () => void })
     if (days !== 7 && days !== -7) return res.status(400).json({ error: 'days must be 7 or -7' });
     try {
       res.json(await shiftDueDate(db, param(req, 'id'), days));
+    } catch (err) {
+      res.status((err as { status?: number }).status ?? 500).json({ error: (err as Error).message });
+    }
+  });
+
+  /** Complete a phase and start the next one(s) in line: GET = dry run for the confirmation, POST = do it. */
+  r.get('/deadlines/:id/complete', async (req, res) => {
+    try {
+      res.json(await completePreview(db, param(req, 'id')));
+    } catch (err) {
+      res.status((err as { status?: number }).status ?? 500).json({ error: (err as Error).message });
+    }
+  });
+  r.post('/deadlines/:id/complete', async (req, res) => {
+    try {
+      res.json(await completePhase(db, param(req, 'id')));
     } catch (err) {
       res.status((err as { status?: number }).status ?? 500).json({ error: (err as Error).message });
     }

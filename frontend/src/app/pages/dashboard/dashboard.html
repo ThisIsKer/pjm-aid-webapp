@@ -253,6 +253,7 @@
         </div>
       </div>
       @if (shiftError(); as e) { <div class="error small">{{ 'dash.shiftFailed' | t: { e } }} <button class="link small" (click)="shiftError.set(null)">✕</button></div> }
+      @if (completeDone(); as m) { <div class="note small">{{ m }} <button class="link small" (click)="completeDone.set(null)">✕</button></div> }
       @if (shiftWarning(); as e) { <div class="note small">{{ 'dash.shiftPartial' | t: { e } }} <button class="link small" (click)="shiftWarning.set(null)">✕</button></div> }
       <div class="scroll">
         @if (deadlines().length) {
@@ -281,8 +282,35 @@
                       <button class="small" [disabled]="shifting() !== null" (click)="shift(dl, 7)" [title]="'dash.shiftFwd' | t">+1 {{ 'dash.week' | t }}</button>
                     </span>
                   }
+                  @if (canComplete(dl)) {
+                    <button class="small" [disabled]="completing() !== null || confirmComplete()?.id === dl.id" (click)="askComplete(dl)"
+                      [title]="'dash.completeTip' | t">✓ {{ 'dash.complete' | t }}</button>
+                  }
                 </div>
               </li>
+              @if (confirmComplete(); as c) {
+                @if (c.id === dl.id) {
+                  <li class="confirm-complete">
+                    <div class="small">
+                      <div><strong>{{ 'dash.completeAsk' | t: { s: c.summary } }}</strong></div>
+                      @if (c.toStart.length) {
+                        <div>{{ 'dash.willStart' | t: { d: (c.nextStart | date: 'dd/MM' : undefined : i18n.locale()) } }}
+                          @for (p of c.toStart; track p.key) { <div>▸ {{ p.summary }} <span class="muted">({{ p.key }})</span></div> }
+                        </div>
+                      } @else {
+                        <div class="muted">{{ 'dash.nothingToStart' | t }}</div>
+                      }
+                      @if (c.running.length) {
+                        <div class="muted">{{ 'dash.alreadyRunning' | t: { l: c.running.map(runningName).join(', ') } }}</div>
+                      }
+                    </div>
+                    <div class="right">
+                      <button class="small primary" [disabled]="completing() !== null" (click)="complete(c)">{{ 'dash.confirm' | t }}</button>
+                      <button class="small" [disabled]="completing() !== null" (click)="confirmComplete.set(null)">{{ 'common.cancel' | t }}</button>
+                    </div>
+                  </li>
+                }
+              }
             }
           </ul>
         } @else if (data.value()) {

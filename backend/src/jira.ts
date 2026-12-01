@@ -355,3 +355,93 @@ export async function shiftDueDate(db: DatabaseSync, id: string, days: number) {
   db.prepare(`UPDATE deadlines SET due_date = ?, updated_at = datetime('now') WHERE id = ?`).run(dueDate, id);
   return { id, from, dueDate, planningEnd, ...(warning ? { warning } : {}) };
 }
+
+// ---------- Completing a phase and starting the next one(s) ----------
+
+const START_DATE = 'customfield_11738';
+type JIssue = { key: string; fields: Record<string, unknown> & {
+  summary?: string; parent?: { key: string }; status?: { name?: string; statusCategory?: { key?: string } } } };
+type Transition = { id: string; name: string; to: { name: string; statusCategory: { key: string } } };
+export interface PhaseRef { key: string; summary: string; startDate: string | null; status: string | null }
+
+const ref = (i: JIssue): PhaseRef => ({
+  key: i.key, summary: i.fields.summary ?? i.key, startDate: (i.fields[START_DATE] as string | null) ?? null,
+  status: i.fields.status?.name ?? null,
+});
+const category = (i: JIssue) => i.fields.status?.statusCategory?.key ?? null;
+
+/**
+ * The phases "next in line" after `key`: among the epic's other open phases, those with the earliest start date after
+ * this phase's start (all of them when they share that date). Only the ones still "to do" get started; the ones of that
+ * group already in progress are reported, and later phases are left alone.
+ */
+async function nextInLine(s: Settings, key: string) {
+  const self = await jira<JIssue>(s, `/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,status,parent,${START_DATE}`);
+  const epic = self.fields.parent?.key ?? null;
+  if (!epic) return { self, epic, nextStart: null, toStart: [] as JIssue[], running: [] as JIssue[] };
+  const jql = encodeURIComponent(`parent = ${epic} AND statusCategory != Done`);
+  const r = await jira<{ issues: JIssue[] }>(s, `/rest/api/3/search/jql?jql=${jql}&fields=summary,status,${START_DATE}&maxResults=100`);
+  const myStart = (self.fields[START_DATE] as string | null) ?? null;
+  const later = r.issues.filter((i) => {
+    const st = i.fields[START_DATE] as string | null;
+    return i.key !== key && !!st && (!myStart || st > myStart);
+  });
+  const nextStart = later.map((i) => i.fields[START_DATE] as string).sort()[0] ?? null;
+  const group = later.filter((i) => i.fields[START_DATE] === nextStart);
+  return { self, epic, nextStart, toStart: group.filter((i) => category(i) === 'new'), running: group.filter((i) => category(i) !== 'new') };
+}
+
+/** Transition to a status of the given category ("In Corso" rather than STANDBY / on hold for indeterminate). */
+async function moveTo(s: Settings, key: string, cat: 'done' | 'indeterminate') {
+  const k = encodeURIComponent(key);
+  const { transitions } = await jira<{ transitions: Transition[] }>(s, `/rest/api/3/issue/${k}/transitions`);
+  const fits = transitions.filter((t) => t.to.statusCategory.key === cat);
+  const pick = cat === 'done'
+    ? fits.find((t) => /complet|done|chius|closed|resolved/i.test(t.to.name)) ?? fits[0]
+    : fits.find((t) => /in corso|in progress/i.test(t.to.name)) ?? fits.find((t) => !/standby|hold|block|sospes/i.test(t.to.name));
+  if (!pick) throw new Error(`${key}: no transition to a "${cat === 'done' ? 'done' : 'in progress'}" status`);
+  await jira<null>(s, `/rest/api/3/issue/${k}/transitions`, { method: 'POST', body: { transition: { id: pick.id } } });
+  return pick.to.name;
+}
+
+const localRow = (db: DatabaseSync, id: string) =>
+  db.prepare('SELECT source, title FROM deadlines WHERE id = ?').get(id) as { source: string; title: string } | undefined;
+
+/** Dry run for the dashboard's confirmation: what "complete" would close and start. */
+export async function completePreview(db: DatabaseSync, id: string) {
+  const row = localRow(db, id);
+  if (!row) throw Object.assign(new Error('Phase not found'), { status: 404 });
+  if (row.source !== 'jira') return { id, summary: row.title, toStart: [] as PhaseRef[], running: [] as PhaseRef[], nextStart: null };
+  const n = await nextInLine(settings(db), id);
+  return { id, summary: n.self.fields.summary ?? id, nextStart: n.nextStart, toStart: n.toStart.map(ref), running: n.running.map(ref) };
+}
+
+/**
+ * Completes a phase (Jira: transition to a "done" status) and starts the phase(s) next in line (transition to
+ * "In Corso"), then mirrors both locally so the dashboard follows at once. Manual deadlines are only marked done.
+ */
+export async function completePhase(db: DatabaseSync, id: string) {
+  const row = localRow(db, id);
+  if (!row) throw Object.assign(new Error('Phase not found'), { status: 404 });
+  if (row.source !== 'jira') {
+    db.prepare(`UPDATE deadlines SET state = 'done', updated_at = datetime('now') WHERE id = ?`).run(id);
+    return { id, status: 'done', started: [] as (PhaseRef & { ok: boolean; error?: string })[] };
+  }
+  const s = settings(db);
+  const n = await nextInLine(s, id); // computed before closing, so the group is the one shown in the preview
+  const status = await moveTo(s, id, 'done');
+  db.prepare(`UPDATE deadlines SET state = 'done', status_name = ?, status_category = 'done', updated_at = datetime('now') WHERE id = ?`)
+    .run(status, id);
+  const setStarted = db.prepare(`UPDATE deadlines SET status_name = ?, status_category = 'indeterminate', updated_at = datetime('now') WHERE id = ?`);
+  const started: (PhaseRef & { ok: boolean; error?: string })[] = [];
+  for (const i of n.toStart) {
+    try {
+      const to = await moveTo(s, i.key, 'indeterminate');
+      setStarted.run(to, i.key);
+      started.push({ ...ref(i), status: to, ok: true });
+    } catch (err) {
+      started.push({ ...ref(i), ok: false, error: (err as Error).message });
+    }
+  }
+  return { id, status, started };
+}
