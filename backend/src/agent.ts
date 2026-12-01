@@ -16,8 +16,11 @@ const SCOPE: Record<SyncMode, string> = {
   docs: 'full sync with docs (Jira, mail, calendar and documentation checks)',
   jira: 'Jira only',
 };
-const prompt = (mode: SyncMode, lang: 'it' | 'en') =>
+/** Longest mail window the pjm-sync skill accepts (days). */
+export const MAX_MAIL_DAYS = 14;
+const prompt = (mode: SyncMode, lang: 'it' | 'en', mailDays: number | null) =>
   `Run the pjm-sync skill in local mode (you are invoked headless by the PJM aid app in its repo folder): ${SCOPE[mode]}. ` +
+  (mailDays ? `Mail window: the last ${mailDays} days up to now (instead of the window since the last sync). ` : '') +
   `Write the final report in ${lang === 'en' ? 'English' : 'Italian'}.`;
 const TIMEOUT_MS = 25 * 60 * 1000;
 export const claudeBin = () => process.env['PJM_CLAUDE_BIN'] ?? 'claude';
@@ -25,7 +28,7 @@ const isWin = process.platform === 'win32';
 
 export interface Step { at: string; label: string; count: number }
 interface Job {
-  id: number; mode: SyncMode; origin: 'manual' | 'auto'; status: 'running' | 'ok' | 'error'; startedAt: string; finishedAt?: string;
+  id: number; mode: SyncMode; origin: 'manual' | 'auto'; mailDays: number | null; status: 'running' | 'ok' | 'error'; startedAt: string; finishedAt?: string;
   steps: Step[]; resultText?: string; denials: string[]; error?: string; costUsd?: number; imported?: boolean;
 }
 
@@ -138,16 +141,20 @@ export function runClaude(state: ClaudeRunState, prompt: string, stepOf: (tool: 
   return child;
 }
 
-export function startSync(db: DatabaseSync, mode: SyncMode, lang: 'it' | 'en' = 'it', origin: 'manual' | 'auto' = 'manual'): Job {
+export function startSync(db: DatabaseSync, mode: SyncMode, lang: 'it' | 'en' = 'it', origin: 'manual' | 'auto' = 'manual',
+  mailDays: number | null = null): Job {
+  if (mailDays !== null && (mode === 'jira' || !Number.isInteger(mailDays) || mailDays < 1 || mailDays > MAX_MAIL_DAYS)) {
+    throw Object.assign(new Error(`mailDays must be 1–${MAX_MAIL_DAYS} and needs a mode that includes mail`), { status: 400 });
+  }
   if (current) throw Object.assign(new Error('A sync is already running'), { status: 409 });
   if (!agentStatus().available) throw Object.assign(new Error(`Claude Code not found ("${claudeBin()} --version" failed)`), { status: 503 });
 
   const startedAt = new Date().toISOString();
-  const id = Number(db.prepare(`INSERT INTO sync_jobs (mode, origin, status, started_at) VALUES (?, ?, 'running', ?)`)
-    .run(mode, origin, startedAt).lastInsertRowid);
-  const job: Job = { id, mode, origin, status: 'running', startedAt, steps: [], denials: [] };
+  const id = Number(db.prepare(`INSERT INTO sync_jobs (mode, origin, mail_days, status, started_at) VALUES (?, ?, ?, 'running', ?)`)
+    .run(mode, origin, mailDays, startedAt).lastInsertRowid);
+  const job: Job = { id, mode, origin, mailDays, status: 'running', startedAt, steps: [], denials: [] };
 
-  const child = runClaude(job, prompt(mode, lang), stepFor, () => {
+  const child = runClaude(job, prompt(mode, lang, mailDays), stepFor, () => {
     job.finishedAt = new Date().toISOString();
     // The inbox watcher imports the snapshot ~1.5 s after it lands; check a little later.
     setTimeout(() => {

@@ -171,6 +171,8 @@ export interface SyncJob {
   id: number;
   mode: 'daily' | 'docs' | 'jira';
   origin?: 'manual' | 'auto';
+  /** Explicit mail window (last N days); null = since the last sync. */
+  mailDays?: number | null;
   status: 'running' | 'ok' | 'error';
   startedAt: string;
   finishedAt?: string | null;

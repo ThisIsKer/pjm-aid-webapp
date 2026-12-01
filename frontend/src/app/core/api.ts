@@ -129,8 +129,8 @@ export class Api {
     return firstValueFrom(this.http.patch<Deadline>(`/api/deadlines/${id}`, body));
   }
 
-  startSync(mode: SyncJob['mode'], lang: 'it' | 'en') {
-    return firstValueFrom(this.http.post<SyncJob>('/api/sync/run', { mode, lang }));
+  startSync(mode: SyncJob['mode'], lang: 'it' | 'en', mailDays: number | null = null) {
+    return firstValueFrom(this.http.post<SyncJob>('/api/sync/run', { mode, lang, mailDays }));
   }
 
   /** First opening of the day: the backend starts a sync unless one already ran today. */

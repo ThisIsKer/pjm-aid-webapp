@@ -79,9 +79,9 @@ export class SyncService {
     }
   }
 
-  async start(mode: SyncJob['mode']) {
+  async start(mode: SyncJob['mode'], mailDays: number | null = null) {
     try {
-      this.job.set(await this.api.startSync(mode, this.i18n.lang()));
+      this.job.set(await this.api.startSync(mode, this.i18n.lang(), mode === 'jira' ? null : mailDays));
       this.follow();
     } catch (err: any) {
       this.job.set({ id: 0, mode, origin: 'manual', status: 'error', startedAt: new Date().toISOString(), steps: [], denials: [],

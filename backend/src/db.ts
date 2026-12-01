@@ -308,6 +308,9 @@ const MIGRATIONS: string[] = [
   ALTER TABLE mail_threads ADD COLUMN colleague_reply_org TEXT CHECK (colleague_reply_org IN ('ddm','archiva'));
   ALTER TABLE mail_threads ADD COLUMN colleague_reply_at TEXT;
   `,
+  /* v17 — "Sync now" with an explicit mail window (last N days, 1–14) */ `
+  ALTER TABLE sync_jobs ADD COLUMN mail_days INTEGER;
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

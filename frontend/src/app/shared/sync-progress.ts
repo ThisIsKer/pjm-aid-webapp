@@ -15,7 +15,7 @@ import type { SecretaryJob, SyncJob } from '../core/models';
       <div class="card-head">
         <strong>
           @if (j.status === 'running') { <span class="spinner" aria-hidden="true"></span> }
-          {{ prefix() + '.state.' + j.status | t }} · <span class="muted">{{ prefix() + '.mode.' + j.mode | t }}</span>
+          {{ prefix() + '.state.' + j.status | t }} · <span class="muted">{{ prefix() + '.mode.' + j.mode | t }}@if ($any(j).mailDays) { · {{ 'sync.mailDays' | t: { n: $any(j).mailDays } }} }</span>
         </strong>
         <span class="muted small">{{ j.startedAt | date: 'HH:mm:ss' : undefined : i18n.locale() }}@if (j.finishedAt) { – {{ j.finishedAt | date: 'HH:mm:ss' : undefined : i18n.locale() }} }</span>
       </div>

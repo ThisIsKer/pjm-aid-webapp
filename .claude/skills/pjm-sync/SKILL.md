@@ -22,6 +22,9 @@ the analysis document?), and drops one snapshot file into the app's inbox. The b
 Jira always runs: the snapshot is the authoritative Jira picture (`complete: true`). Mail and calendar always go
 together (the app's "Today's meetings" needs a fresh calendar every morning).
 
+Any mode with mail accepts an explicit **mail window**: "mail window N days", "mail ultimi N giorni", or the app's
+Sync now with a mail window ("Mail window: the last N days up to now"). N is 1–14; above 14, use 14 and say so.
+
 The Jira rules are the same as the `controllo-pm` skill (DDMD project, archivagroup.atlassian.net, field
 `customfield_11738` = start date, overdue / at-risk / missing-data flags). Flags, RAG and which documents are
 due are computed by the app from the raw fields — this skill collects data and makes the mail/doc judgement calls.
@@ -85,8 +88,9 @@ Candidates for Q4: `node <builder> --candidates --phases <phases files> --foreig
 
 ## 2. Mail (Microsoft 365 connector) → `mail.json`
 
-Window: from `registry.lastSync.generatedAt` (minus 1 hour) to now; first run or no lastSync → the last
-2 working days; never more than 7 days. My addresses: the `get_me` mail plus the same local part on
+Window: an explicit mail window from the request (see Modes) → the last N days up to now, max 14. Otherwise from
+`registry.lastSync.generatedAt` (minus 1 hour) to now; first run or no lastSync → the last 2 working days; never
+more than 14 days. My addresses: the `get_me` mail plus the same local part on
 `ddmtechnology.it` / `ddmsolutions.it`. Colleagues: any other sender on `ddmtechnology.it` / `ddmsolutions.it`
 (org `ddm`) or `archivagroup.*` (org `archiva`).
 

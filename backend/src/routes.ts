@@ -471,12 +471,13 @@ export function apiRouter(db: DatabaseSync, sharepoint?: { rescan: () => void })
   r.get('/sync/agent', (req, res) => res.json(agentStatus(req.query['refresh'] === 'true')));
 
   r.post('/sync/run', (req, res) => {
-    const body = req.body as { mode?: string; lang?: string };
+    const body = req.body as { mode?: string; lang?: string; mailDays?: number | null };
     const mode = String(body.mode ?? 'daily') as SyncMode;
     const lang = body.lang === 'en' ? 'en' : 'it';
     if (!['daily', 'docs', 'jira'].includes(mode)) return res.status(400).json({ error: 'mode must be daily, docs or jira' });
+    const mailDays = body.mailDays == null || body.mailDays === 0 ? null : Number(body.mailDays);
     try {
-      res.status(202).json(startSync(db, mode, lang));
+      res.status(202).json(startSync(db, mode, lang, 'manual', mailDays));
     } catch (err) {
       const e = err as Error & { status?: number };
       res.status(e.status ?? 500).json({ error: e.message });

@@ -127,7 +127,7 @@ Rules applied on import:
 ## 5. Mail triage and documentation checks (phase 3)
 
 **Mail** — each sync reads Inbox and Sent Items for the window since the last sync (first run: 2 working days,
-max 7), drops noise (Jira/Teams notifications, auto-replies, distribution lists), groups by subject and classifies
+max 14), or for an explicit window of the last 1–14 days chosen next to **Sync now** (or asked to the skill), drops noise (Jira/Teams notifications, auto-replies, distribution lists), groups by subject and classifies
 each relevant thread: *needs_reply* (last message not mine and it asks me something), *waiting* (my message is
 last and expects an answer), *fyi* (project-relevant information). Thread id = `mail:` + slug of the subject
 without R:/RE:/I:/FW: prefixes (`normalizeSubject` in `flags.ts`). Open threads from previous runs are re-checked
@@ -426,7 +426,7 @@ Full example: `docs/examples/snapshot.example.json`.
 | POST | `/sync/import?force=true` | import the snapshot now |
 | GET | `/sync/runs` | last 20 imports with counts and warnings |
 | GET | `/sync/agent?refresh=true` | is Claude Code available (`claude --version`) |
-| POST | `/sync/run` | `{ mode: daily \| docs \| jira, lang: it \| en }` — start "Sync now" (409 if one is running) |
+| POST | `/sync/run` | `{ mode: daily \| docs \| jira, lang: it \| en, mailDays?: 1–14 }` — start "Sync now" (409 if one is running; `mailDays` = mail window of the last N days instead of since the last sync, not with `jira`) |
 | POST | `/sync/auto` | `{ mode, lang }` — first opening of the day: starts a sync unless one already ran today → `{ started, reason, job }` |
 | GET | `/sync/jobs/current` · `/sync/jobs` | running or last job (steps, result text, denied tools) · last 10 |
 | GET | `/secretary?project=&days=7` | secretary page: last runs, KPIs, waiting on me / others, open points, risks, dates, decisions, doc changes, proposals, threads to sort, projects, recap dates, current job (`available: false` without a ledger) |
