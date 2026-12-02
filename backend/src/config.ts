@@ -12,6 +12,8 @@ export const config = {
   dbFile: path.join(dataDir, 'pjm.db'),
   seedFile: path.join(dataDir, 'seed.json'),
   snapshotFile: path.join(dataDir, 'inbox', 'snapshot.json'),
+  /** Calendar-only snapshot written by the pjm-calendar skill (15-minute calendar sync); never counts as a sync run. */
+  calendarFile: path.join(dataDir, 'inbox', 'calendar.json'),
   /** Read by the Claude pjm-sync skill: projects, doc checklist and open mail threads. */
   registryFile: path.join(dataDir, 'registry.json'),
   /** PJM secretary ledger (written only by tools/secretary/ledger.mjs) and the tool itself. */

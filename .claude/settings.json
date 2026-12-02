@@ -1,5 +1,5 @@
 {
-  "$comment": "Project permissions for the headless runs started by the app ('Sync now' → pjm-sync, 'Read mail and Teams' / 'Write the recap' → pjm-secretary, 'Create minute' → pjm-minutes) and for interactive sessions in this folder: read-only connector tools, the snapshot builder and the ledger tools, and file edits only under data/work, data/ledger/inbox, data/ledger/recaps, data/voice/summaries (voice summaries), data/voice/minutes (meeting minutes) and the personal 'PJM Management' folder (never its 'old' backups). Claude Code checks file paths only against Edit(...) rules.",
+  "$comment": "Project permissions for the headless runs started by the app ('Sync now' → pjm-sync, 'Read mail and Teams' / 'Write the recap' → pjm-secretary, 'Create minute' → pjm-minutes, 'Sync calendar' / 15-minute calendar sync → pjm-calendar) and for interactive sessions in this folder: read-only connector tools, the snapshot builder and the ledger tools, and file edits only under data/work, data/ledger/inbox, data/ledger/recaps, data/voice/summaries (voice summaries), data/voice/minutes (meeting minutes) and the personal 'PJM Management' folder (never its 'old' backups). Claude Code checks file paths only against Edit(...) rules.",
   "permissions": {
     "allow": [
       "Skill(pjm-sync)",
@@ -27,6 +27,7 @@
       "PowerShell(node tools/secretary/backup-file.mjs *)",
       "mcp__claude_ai_Microsoft_365__chat_message_search",
       "Skill(pjm-minutes)",
+      "Skill(pjm-calendar)",
       "Edit(./data/voice/minutes/**)"
     ],
     "deny": [

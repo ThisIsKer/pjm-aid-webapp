@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { CalendarSyncService } from './core/calendar-sync';
 import { I18n, TPipe } from './core/i18n';
 import { SecretaryService } from './core/secretary';
 import { SyncService } from './core/sync';
@@ -20,6 +21,7 @@ export class App {
   protected readonly sync = inject(SyncService);
   protected readonly secretary = inject(SecretaryService);
   protected readonly voice = inject(VoiceService);
+  private readonly calendarSync = inject(CalendarSyncService);
   protected readonly micTitle = computed(() => {
     const v = this.voice;
     const s = v.status();
@@ -53,5 +55,7 @@ export class App {
     void this.secretary.init();
     // voice listening: resume capture if it was on before a reload
     void this.voice.init();
+    // calendar of the week: follow the automatic 15-minute sync and manual runs
+    this.calendarSync.init();
   }
 }

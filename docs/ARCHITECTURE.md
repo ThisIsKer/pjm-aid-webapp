@@ -354,6 +354,18 @@ backend and **always off after a backend restart**. `backend/src/voice.ts`, `fro
 Settings live in `app_settings` (`voice.enabled`, `voice.language`, `voice.exe`, `voice.model`, `voice.threads`,
 `voice.url`, `voice.autoStart`, `voice.autoStartMinutes`, `voice.silenceStopMinutes`); voice API calls don't trigger the registry export.
 
+### Calendar sync (every 15 minutes)
+
+`backend/src/calendar-sync.ts`: this week's Outlook calendar only (Monday → next Monday; Saturday/Sunday the coming
+week), through the light **pjm-calendar** skill run headless with `--model sonnet --effort medium`
+(`PJM_CALENDAR_MODEL`, `PJM_CALENDAR_EFFORT`). Manual: "Sync calendar" (dashboard meetings card, Settings → Sync).
+Automatic: Settings toggle → `app_settings.calendar.auto` (off by default); a backend timer starts a run every 15
+minutes while it is on (first run when switched on, then ~2 min after a backend start), skipping slots while a full
+"Sync now" is running. The skill writes `data/inbox/calendar.json` (`build-snapshot.ts --calendar-only`: schema v2
+with only `calendar`, no `complete`); the backend imports just its calendar section (`applyCalendar`), keeps the file
+hash and time in `app_settings` (`calendar.lastHash`, `calendar.lastSyncAt`) and **never writes `sync_runs`**, so the
+mail window, "last sync" and the daily auto-sync are unaffected. Jobs are kept in memory.
+
 ## 6. Database schema (v15)
 
 `projects` · `project_groups` · `project_files` · `todo_lists` · `todo_tasks` · `jira_epics` · `deadlines` (+ view `v_deadlines` resolving each phase's project through its epic) ·
@@ -446,6 +458,8 @@ Full example: `docs/examples/snapshot.example.json`.
 | POST | `/voice/summaries` | `{ date, from, to, lang }` (HH:MM:SS) → starts the summary run (202, secretary job; 409 if one is running) |
 | GET | `/minutes?days=` | recorded meetings with their IT / EN minutes, current or last minute job, model and effort |
 | POST | `/minutes` · GET `/minutes/job` | `{ date, from, to }` (HH:MM:SS) → runs pjm-minutes (202; 409 if one is running) · running or last job |
+| GET/PUT | `/calendar-sync` | `{ enabled, intervalMin, range, model, effort, lastSyncAt, nextRunAt, job }` · `{ enabled }` (on → runs now) |
+| POST | `/calendar-sync/run` | runs pjm-calendar for the week (202; 409 if one or a full sync is running) |
 | GET/DELETE | `/voice/transcripts?date=` · `/voice/transcripts/:date/:index?time=` | a day's lines / delete one line |
 | POST | `/secretary/run` · GET `/secretary/jobs/current` | `{ mode: ingest \| recap, lang }` — run the pjm-secretary skill headless (409 if one is running) · running or last run |
 

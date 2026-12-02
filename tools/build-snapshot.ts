@@ -6,6 +6,8 @@
  *     --epics a.json [--phases b.json ...] [--foreign c.json ...] [--subtasks d.json ...] --out snapshot.json
  *     [--mail mail.json] [--docs docs.json] [--folders folders.json]
  *     [--calendar <files…> --calendar-from <ISO> --calendar-to <ISO>]
+ *   node tools/build-snapshot.ts --calendar-only --calendar <files…> --calendar-from <ISO> --calendar-to <ISO> --out data/inbox/calendar.json
+ *       → calendar-only snapshot (no Jira, nothing closed) for the app's 15-minute calendar sync (pjm-calendar skill)
  *   node tools/build-snapshot.ts --candidates --phases b.json --foreign c.json
  *       → prints the keys of open phases that are overdue or due within 14 days (to fetch their open sub-tasks)
  *
@@ -98,7 +100,7 @@ if (a['candidates']) {
   process.exit(0);
 }
 
-if (!me) throw new Error('--me <accountId> is required');
+if (!me && !a['calendar-only']) throw new Error('--me <accountId> is required');
 if (!a['out']?.[0]) throw new Error('--out <file> is required');
 
 // Epics: mine from --epics; parents of foreign phases are added as not-mine.
@@ -172,6 +174,17 @@ const calendarEvents = (a['calendar'] ?? [])
   }));
 const uniqueEvents = [...new Map(calendarEvents.map((e) => [e.id, e])).values()];
 if (a['calendar'] && (!a['calendar-from']?.[0] || !a['calendar-to']?.[0])) throw new Error('--calendar needs --calendar-from and --calendar-to');
+
+if (a['calendar-only']) {
+  if (!a['calendar']?.length) throw new Error('--calendar-only needs --calendar <files>');
+  const cal: SnapshotV2 = { schemaVersion: 2, generatedAt: new Date().toISOString(),
+    calendar: { from: a['calendar-from']![0]!, to: a['calendar-to']![0]!, events: uniqueEvents } };
+  fs.mkdirSync(path.dirname(a['out'][0]), { recursive: true });
+  fs.writeFileSync(`${a['out'][0]}.tmp`, JSON.stringify(cal, null, 2));
+  fs.renameSync(`${a['out'][0]}.tmp`, a['out'][0]);
+  console.log(`CALENDAR: ${uniqueEvents.length} event(s) between ${a['calendar-from']![0]} and ${a['calendar-to']![0]}`);
+  process.exit(0);
+}
 
 // ---------- Claude-written sections ----------
 const readJson = (flag: string): any[] => (a[flag] ?? []).flatMap((f) => JSON.parse(fs.readFileSync(f, 'utf8')));

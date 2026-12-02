@@ -10,6 +10,7 @@ import { FlagBadges } from '../../shared/flag-badges';
 import { RagDot } from '../../shared/rag-dot';
 import { SecretaryService } from '../../core/secretary';
 import { SyncService } from '../../core/sync';
+import { CalendarSyncService } from '../../core/calendar-sync';
 import { TodoPanel } from '../../shared/todo-panel';
 import { WorklogDialog } from '../../shared/worklog-dialog';
 
@@ -27,6 +28,7 @@ type ProjectRow =
 })
 export class DashboardPage {
   private readonly sync = inject(SyncService);
+  protected readonly cal = inject(CalendarSyncService);
   private readonly api = inject(Api);
   private readonly secretary = inject(SecretaryService);
   protected readonly i18n = inject(I18n);

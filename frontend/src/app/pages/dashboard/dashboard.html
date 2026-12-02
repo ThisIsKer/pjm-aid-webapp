@@ -143,7 +143,12 @@
       @if (plan.value(); as p) {
         <div class="card-head">
           <h2>{{ p.isToday ? ('meet.title' | t) : ('meet.titleFor' | t: { d: (p.day | date: 'EEEE d/MM' : undefined : i18n.locale()) }) }}</h2>
-          @if (p.meetings.length) { <span class="small muted">{{ p.meetings.length }}</span> }
+          <div class="head-right">
+            @if (p.meetings.length) { <span class="small muted">{{ p.meetings.length }}</span> }
+            <button class="small" (click)="cal.run()" [disabled]="cal.running()"
+              [title]="cal.error() ?? ((cal.state()?.lastSyncAt ? 'cal.last' : 'cal.now') | t: { d: (cal.state()?.lastSyncAt | date: 'dd/MM HH:mm' : undefined : i18n.locale()) })">
+              {{ (cal.running() ? 'cal.running' : 'cal.now') | t }}</button>
+          </div>
         </div>
         <div class="scroll">
           @if (p.meetings.length) {

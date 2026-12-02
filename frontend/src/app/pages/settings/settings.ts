@@ -2,6 +2,7 @@ import { Component, effect, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { Api } from '../../core/api';
+import { CalendarSyncService } from '../../core/calendar-sync';
 import { I18n, TPipe, type Lang } from '../../core/i18n';
 import type { AgentStatus, AutoTodoRule, JiraStatus, SpStatus } from '../../core/models';
 import { SyncService } from '../../core/sync';
@@ -48,6 +49,31 @@ import { VoiceSettingsCard } from '../../shared/voice-settings';
               <button [class.on]="!sync.autoEnabled()" (click)="sync.setAuto(false)">{{ 'common.off' | t }}</button>
             </div>
           </div>
+          @if (cal.state(); as c) {
+            <div class="setting">
+              <div>
+                <div class="label">{{ 'cal.auto' | t: { n: c.intervalMin } }}</div>
+                <div class="help">{{ 'cal.autoHelp' | t: { m: c.model, e: c.effort } }}</div>
+                <div class="help">
+                  {{ 'cal.last' | t: { d: c.lastSyncAt ? (c.lastSyncAt | date: 'EEE dd/MM HH:mm' : undefined : i18n.locale()) : '—' } }}
+                  @if (c.nextRunAt && c.enabled) { · {{ 'cal.next' | t: { d: (c.nextRunAt | date: 'HH:mm' : undefined : i18n.locale()) } }} }
+                  @if (c.job; as j) {
+                    @if (j.status === 'running') { · {{ 'cal.running' | t }} }
+                    @else if (j.status === 'error') { · <span class="red-text">{{ 'cal.failed' | t: { e: j.error } }}</span> }
+                    @else if (j.events !== undefined) { · {{ 'cal.done' | t: { n: j.events } }} @if (j.costUsd) { <span class="muted">(\${{ j.costUsd.toFixed(3) }})</span> } }
+                  }
+                  @if (cal.error(); as e) { · <span class="red-text">{{ e }}</span> }
+                </div>
+              </div>
+              <div class="sync-now">
+                <button (click)="cal.run()" [disabled]="cal.running()">{{ (cal.running() ? 'cal.running' : 'cal.now') | t }}</button>
+                <div class="segmented">
+                  <button [class.on]="c.enabled" (click)="cal.setEnabled(true)">{{ 'common.on' | t }}</button>
+                  <button [class.on]="!c.enabled" (click)="cal.setEnabled(false)">{{ 'common.off' | t }}</button>
+                </div>
+              </div>
+            </div>
+          }
           <div class="setting">
             <div>
               <div class="label">{{ 'dash.import' | t }}</div>
@@ -215,6 +241,7 @@ export class SettingsPage {
   protected readonly i18n = inject(I18n);
   protected readonly theme = inject(Theme);
   protected readonly sync = inject(SyncService);
+  protected readonly cal = inject(CalendarSyncService);
   protected readonly langs: { id: Lang; label: string }[] = [{ id: 'it', label: 'Italiano' }, { id: 'en', label: 'English' }];
   protected readonly themes: ThemeChoice[] = ['light', 'dark', 'system'];
   protected readonly importMessage = signal<string | null>(null);

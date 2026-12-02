@@ -191,18 +191,7 @@ export function importSnapshot(db: DatabaseSync, snap: SnapshotV2, hash: string 
     }
 
     // ---------- Calendar (replace the synced range) ----------
-    if (snap.calendar) {
-      const { from, to, events } = snap.calendar;
-      db.prepare('DELETE FROM calendar_events WHERE start_at >= ? AND start_at < ?').run(from, to);
-      const ins = db.prepare(`INSERT OR REPLACE INTO calendar_events (id, subject, start_at, end_at, is_all_day, location, online_url,
-        organizer, organizer_name, attendees, show_as, is_cancelled, is_organizer, web_link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-      for (const e of events) {
-        ins.run(e.id, e.subject, e.start, e.end, e.isAllDay ? 1 : 0, e.location ?? null, e.onlineUrl ?? null, e.organizer ?? null,
-          e.organizerName ?? null, JSON.stringify(e.attendees ?? []), e.showAs ?? null, e.isCancelled ? 1 : 0, e.isOrganizer ? 1 : 0,
-          e.webLink ?? null);
-        counts.calendarEvents++;
-      }
-    }
+    if (snap.calendar) counts.calendarEvents = applyCalendar(db, snap.calendar);
 
     // ---------- Documentation checks ----------
     const updDoc = db.prepare(`
@@ -257,6 +246,23 @@ export function importSnapshot(db: DatabaseSync, snap: SnapshotV2, hash: string 
   });
 
   return { imported: true, counts, warnings };
+}
+
+/**
+ * Outlook events in [from, to) replace what the app had for that range (no transaction of its own: the caller's).
+ * Also used by the 15-minute calendar sync (calendar-sync.ts), which imports data/inbox/calendar.json.
+ */
+export function applyCalendar(db: DatabaseSync, cal: NonNullable<SnapshotV2['calendar']>): number {
+  const { from, to, events } = cal;
+  db.prepare('DELETE FROM calendar_events WHERE start_at >= ? AND start_at < ?').run(from, to);
+  const ins = db.prepare(`INSERT OR REPLACE INTO calendar_events (id, subject, start_at, end_at, is_all_day, location, online_url,
+    organizer, organizer_name, attendees, show_as, is_cancelled, is_organizer, web_link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const e of events) {
+    ins.run(e.id, e.subject, e.start, e.end, e.isAllDay ? 1 : 0, e.location ?? null, e.onlineUrl ?? null, e.organizer ?? null,
+      e.organizerName ?? null, JSON.stringify(e.attendees ?? []), e.showAs ?? null, e.isCancelled ? 1 : 0, e.isOrganizer ? 1 : 0,
+      e.webLink ?? null);
+  }
+  return events.length;
 }
 
 const norm = (u: string) => { try { return decodeURIComponent(u).toLowerCase(); } catch { return u.toLowerCase(); } };

@@ -12,6 +12,7 @@ import { apiRouter } from './routes.ts';
 import { startVoiceWatchdog, voiceRouter } from './voice.ts';
 import { voiceDayRouter } from './voice-day.ts';
 import { minutesRouter } from './minutes.ts';
+import { calendarSyncRouter, importCalendarIfPresent, startCalendarScheduler } from './calendar-sync.ts';
 import { watchLocalSharePoint } from './localsp.ts';
 import { generateAutoTodos, loadAutoTodoRules } from './autotodo.ts';
 
@@ -41,17 +42,35 @@ function runAutoTodos() {
     console.error('[todo] automatic to-dos failed:', (err as Error).message);
   }
 }
+function tryImportCalendar() {
+  try {
+    importCalendarIfPresent(db);
+  } catch (err) {
+    console.error('[calendar] Import failed:', (err as Error).message);
+  }
+}
 tryImport();
+tryImportCalendar();
 setInterval(runAutoTodos, 60 * 60_000).unref(); // days pass even without a sync
 
 // Auto-import whenever Claude writes a new data/inbox/snapshot.json (debounced: the file may be written in chunks).
+// data/inbox/calendar.json (15-minute calendar sync) is imported on its own and never counts as a sync run.
 let importTimer: NodeJS.Timeout | undefined;
+let calendarTimer: NodeJS.Timeout | undefined;
 fs.mkdirSync(path.dirname(config.snapshotFile), { recursive: true });
 fs.watch(path.dirname(config.snapshotFile), (_event, filename) => {
+  if (filename === path.basename(config.calendarFile)) {
+    clearTimeout(calendarTimer);
+    calendarTimer = setTimeout(tryImportCalendar, 1500);
+    return;
+  }
   if (filename && filename !== path.basename(config.snapshotFile)) return;
   clearTimeout(importTimer);
   importTimer = setTimeout(tryImport, 1500);
 });
+
+// Outlook calendar of the week every 15 minutes (when switched on in Settings).
+startCalendarScheduler(db);
 
 // SharePoint "Progetti Clienti" synced by OneDrive on this PC: read file names/dates, follow changes.
 const sharepoint = watchLocalSharePoint(db, () => exportRegistry(db));
@@ -63,12 +82,13 @@ const app = express();
 app.use(express.json({ limit: '5mb' }));
 // Keep data/registry.json (read by Claude) in step with every change made through the API.
 app.use('/api', (req, res, next) => {
-  if (req.method !== 'GET' && !req.path.startsWith('/voice') && !req.path.startsWith('/minutes')) res.on('finish', () => res.statusCode < 400 && exportRegistry(db));
+  if (req.method !== 'GET' && !req.path.startsWith('/voice') && !req.path.startsWith('/minutes') && !req.path.startsWith('/calendar-sync')) res.on('finish', () => res.statusCode < 400 && exportRegistry(db));
   next();
 });
 app.use('/api/voice', voiceRouter(db));
 app.use('/api/voice', voiceDayRouter(db));
 app.use('/api/minutes', minutesRouter(db));
+app.use('/api/calendar-sync', calendarSyncRouter(db));
 app.use('/api', apiRouter(db, sharepoint));
 
 // Production mode: serve the built Angular app from the same port.
