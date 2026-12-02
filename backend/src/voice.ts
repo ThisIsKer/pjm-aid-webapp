@@ -67,7 +67,10 @@ const state = {
   handled: new Set<string>(),
   /** Meeting that triggered the last automatic start. */
   autoMeeting: null as CalMeeting | null,
-  pendingKill: null as (() => void) | null,
+  /** Server of a stopped session still finishing the last sentence: killed when that is done, or when listening restarts. */
+  draining: null as ChildProcess | null,
+  /** Last start attempt: a server in error is retried at most every 30 s. */
+  startedAt: 0,
 };
 
 // ---------- settings ----------
@@ -114,6 +117,9 @@ const serverBase = (s: VoiceSettings) => (s.url ? s.url.replace(/\/+$/, '') : `h
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const exited = (c: ChildProcess, ms: number) => (c.exitCode !== null || c.signalCode !== null ? Promise.resolve()
+  : new Promise<void>((r) => { const t = setTimeout(r, ms); c.once('exit', () => { clearTimeout(t); r(); }); }));
+
 async function answers(base: string): Promise<boolean> {
   try {
     const r = await fetch(`${base}/`, { signal: AbortSignal.timeout(1500) });
@@ -128,8 +134,14 @@ function startServer(s: VoiceSettings) {
   state.server = 'starting';
   state.serverError = null;
   state.log = [];
+  state.startedAt = Date.now();
   state.ready = (async () => {
     const base = serverBase(s);
+    // The server of the previous session may still be finishing a sentence: it is about to be killed, so it must
+    // not be taken for a running server. Stop it now (the segment it was on is resent by the page) and start afresh.
+    const old = state.draining;
+    if (old) { finishDrain(); await exited(old, 10_000); }
+    if (state.server !== 'starting') return;
     // An external server, or one left running by an earlier backend: use it as it is.
     if (s.url || (await answers(base))) {
       if (await answers(base)) { state.server = 'ready'; return; }
@@ -185,11 +197,26 @@ function stopServer() {
   state.ready = null;
   const c = state.child;
   state.child = null;
-  if (!c) return;
-  const kill = () => { state.pendingKill = null; if (c.exitCode === null) c.kill(); };
+  if (!c || c.exitCode !== null) return;
+  if (state.inflight === 0) { c.kill(); return; }
   // the last sentence may still be in Whisper: let it finish (max 60 s), then stop the server
-  if (state.inflight === 0) kill();
-  else { state.pendingKill = kill; setTimeout(kill, 60_000).unref(); }
+  finishDrain();
+  state.draining = c;
+  setTimeout(() => { if (state.draining === c) finishDrain(); }, 60_000).unref();
+}
+
+function finishDrain() {
+  const c = state.draining;
+  state.draining = null;
+  if (c && c.exitCode === null) c.kill();
+}
+
+/** Kills the current server at once and starts a new one (it crashed or stopped answering). */
+function restartServer(s: VoiceSettings) {
+  stopChild();
+  state.server = 'stopped';
+  state.ready = null;
+  startServer(s);
 }
 
 // ---------- calendar: automatic start before meetings, silence stop ----------
@@ -328,6 +355,11 @@ export function deleteLine(date: string, index: number, time: string): boolean {
 async function transcribe(db: DatabaseSync, wav: Buffer, start: Date): Promise<string | null> {
   const s = getVoiceSettings(db);
   if (!state.listening) throw Object.assign(new Error('Not listening'), { status: 409 });
+  // a server that failed is retried while listening is on (the page resends the segment every 5 s)
+  if (state.server === 'error' && Date.now() - state.startedAt > 30_000) {
+    console.log('[voice] retrying the whisper server after an error');
+    restartServer(s);
+  }
   if (state.server !== 'ready') {
     if (state.server === 'starting' && state.ready) await state.ready;
     if ((state.server as ServerState) !== 'ready') throw Object.assign(new Error(state.serverError ?? 'Whisper server not running'), { status: 503 });
@@ -338,10 +370,16 @@ async function transcribe(db: DatabaseSync, wav: Buffer, start: Date): Promise<s
   } catch (err) {
     const e = err as Error & { status?: number };
     if (e.status) throw e;
-    throw Object.assign(new Error(`Whisper server not reachable (${e.message})`), { status: 503 });
+    // the server went away while marked ready (killed, crashed, hung): start it again, the page resends the segment
+    const restart = state.listening && state.server === 'ready' && !(await answers(serverBase(s)));
+    if (restart) {
+      console.error(`[voice] whisper server stopped answering (${e.message}): restarting it`);
+      restartServer(s);
+    }
+    throw Object.assign(new Error(`Whisper server not reachable (${e.message})${restart ? ': restarting it' : ''}`), { status: 503 });
   } finally {
     state.inflight--;
-    if (state.inflight === 0) state.pendingKill?.();
+    if (state.inflight === 0) finishDrain();
   }
 }
 
