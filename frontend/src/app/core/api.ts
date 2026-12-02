@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob } from './models';
+import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob, VoiceLabelPatch } from './models';
 
 /** Write operations. Reads use httpResource() directly in the pages. */
 @Injectable({ providedIn: 'root' })
@@ -11,6 +11,16 @@ export class Api {
   /** "Create minute": pjm-minutes run on the recorded meeting date from..to (HH:MM:SS). */
   createMinute(date: string, from: string, to: string) {
     return firstValueFrom(this.http.post<MinuteJob>('/api/minutes', { date, from, to }));
+  }
+
+  /** Name / project / meeting of the recording starting at `from` (HH:MM:SS). */
+  setVoiceLabel(date: string, from: string, patch: VoiceLabelPatch) {
+    return firstValueFrom(this.http.put<unknown>('/api/voice/label', { date, from, ...patch }));
+  }
+
+  /** Join the recording starting at `from` to the one before it (join = true), or split it off again. */
+  joinVoice(date: string, from: string, join: boolean) {
+    return firstValueFrom(this.http.post<unknown>('/api/voice/join', { date, from, join }));
   }
 
   minuteJob() {

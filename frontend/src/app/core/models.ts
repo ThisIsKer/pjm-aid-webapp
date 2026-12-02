@@ -324,18 +324,25 @@ export interface VoiceSummary { file: string; title: string; from: string; to: s
 export interface VoiceDiscussion {
   id: string; from: string; to: string; fromIso: string; toIso: string; meeting: VoiceMeeting | null;
   lines: VoiceLine[]; words: number; summary: VoiceSummary | null;
+  name: string | null; project: string | null; meetingSource: 'auto' | 'manual'; joined: string[];
 }
 export interface VoiceDay { date: string; discussions: VoiceDiscussion[]; meetingsWithoutAudio: VoiceMeeting[]; calendarSynced: boolean }
 
-/** Meeting minutes (/api/minutes): recordings inside a calendar meeting and the minutes written by pjm-minutes. */
+/** Meeting minutes (/api/minutes): recordings (in a calendar meeting or uncategorized) and the minutes written by pjm-minutes. */
 export type MinuteLang = 'it' | 'en';
 export interface MinuteDoc { file: string; title: string; from: string; to: string; createdAt: string; body: string }
 export interface MinuteRow {
-  id: string; date: string; from: string; to: string; meeting: VoiceMeeting; lines: number; words: number;
+  id: string; date: string; from: string; to: string; meeting: VoiceMeeting | null; lines: number; words: number;
   minutes: Record<MinuteLang, MinuteDoc | null>;
+  name: string | null; project: { id: string; name: string } | null; meetingSource: 'auto' | 'manual';
+  /** Start times of the recordings joined into this one; start time of the recording before it. */
+  joined: string[]; prevFrom: string | null;
 }
+export interface DayMeetingRef { id: string; subject: string; start: string; end: string }
+/** Changes to a recording; meetingId: a meeting id, 'none' (no meeting) or '' (automatic). */
+export interface VoiceLabelPatch { name?: string; project?: string; meetingId?: string }
 export interface MinuteJob {
   id: number; status: 'running' | 'ok' | 'error'; startedAt: string; finishedAt?: string; date: string; from: string; to: string;
   base: string; written: MinuteLang[]; steps: { at: string; label: string; count: number }[]; error?: string; costUsd?: number;
 }
-export interface MinutesList { rows: MinuteRow[]; job: MinuteJob | null; model: string; effort: string }
+export interface MinutesList { rows: MinuteRow[]; meetings: Record<string, DayMeetingRef[]>; job: MinuteJob | null; model: string; effort: string }

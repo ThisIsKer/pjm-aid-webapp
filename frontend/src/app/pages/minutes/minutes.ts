@@ -1,9 +1,9 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { httpResource } from '@angular/common/http';
 import { Api } from '../../core/api';
 import { I18n, TPipe } from '../../core/i18n';
-import type { MinuteDoc, MinuteJob, MinuteLang, MinuteRow, MinutesList } from '../../core/models';
+import type { MinuteDoc, MinuteJob, MinuteLang, MinuteRow, MinutesList, Project } from '../../core/models';
 
 const DAYS_KEY = 'pjm.minutesDays';
 function stored(key: string): string | null {
@@ -14,13 +14,13 @@ function store(key: string, value: string) {
 }
 
 /**
- * Meeting minutes: the voice recordings that fall in a calendar meeting, newest first. "Create minute" runs the
- * pjm-minutes skill (light model) which writes the minute in Italian and English; the IT / EN switch on each row
- * chooses which one is shown.
+ * Meeting minutes: the voice recordings, newest first — those in a calendar meeting, then the uncategorized ones.
+ * "Create minute" runs the pjm-minutes skill (light model) which writes the minute in Italian and English; the IT / EN
+ * switch on each row chooses which one is shown. "Edit" sets name, project and meeting, and joins / splits recordings.
  */
 @Component({
   selector: 'app-minutes',
-  imports: [DatePipe, TPipe],
+  imports: [DatePipe, NgTemplateOutlet, TPipe],
   template: `
     <header class="page-head">
       <h1>{{ 'min.title' | t }}</h1>
@@ -34,8 +34,24 @@ function store(key: string, value: string) {
     <p class="muted small">{{ 'min.help' | t }}</p>
     @if (error()) { <div class="card warn small">{{ error() }}</div> }
 
-    <div class="minutes-list">
-      @for (r of list.value()?.rows ?? []; track r.id) {
+    @if (list.value(); as l) {
+      @if (!l.rows.length) { <div class="card empty">{{ 'min.none' | t }}</div> }
+      @if (meetingRows().length) {
+        <h2 class="min-sec">{{ 'min.sec.meetings' | t }}</h2>
+        <div class="minutes-list">
+          @for (r of meetingRows(); track r.id) { <ng-container *ngTemplateOutlet="row; context: { $implicit: r }" /> }
+        </div>
+      }
+      @if (uncatRows().length) {
+        <h2 class="min-sec">{{ 'min.sec.uncat' | t: { n: uncatRows().length } }}</h2>
+        <p class="muted small">{{ 'min.uncatHelp' | t }}</p>
+        <div class="minutes-list">
+          @for (r of uncatRows(); track r.id) { <ng-container *ngTemplateOutlet="row; context: { $implicit: r }" /> }
+        </div>
+      }
+    }
+
+    <ng-template #row let-r>
         <div class="voice-disc card">
           <div class="voice-disc-head">
             <span class="time small">
@@ -44,13 +60,25 @@ function store(key: string, value: string) {
             </span>
             <div class="what">
               <div>
-                @if (r.meeting.webLink) { <a [href]="r.meeting.webLink" target="_blank">{{ r.meeting.subject }}</a> } @else { {{ r.meeting.subject }} }
+                @if (r.name || !r.meeting) {
+                  <strong>{{ r.name || ('min.untitled' | t: { t: r.from.slice(0, 5) }) }}</strong>
+                } @else if (r.meeting.webLink) { <a [href]="r.meeting.webLink" target="_blank">{{ r.meeting.subject }}</a> } @else { {{ r.meeting.subject }} }
+                @if (r.project) { <span class="badge info" [title]="r.project.id">{{ r.project.name }}</span> }
                 @if (r.minutes.it || r.minutes.en) { <span class="badge green">{{ 'min.done' | t }}</span> }
+                @if (r.joined.length) { <span class="badge">{{ 'min.joinedN' | t: { n: r.joined.length + 1 } }}</span> }
               </div>
               <div class="small muted">
-                {{ r.meeting.start | date: 'HH:mm' : undefined : i18n.locale() }}–{{ r.meeting.end | date: 'HH:mm' : undefined : i18n.locale() }}
-                · {{ r.meeting.organizerName }} · {{ 'voice.attendees' | t: { n: r.meeting.attendees.length } }}
-                @if (r.meeting.client) { · {{ r.meeting.client }} }
+                @if (r.meeting; as m) {
+                  @if (r.name) {
+                    @if (m.webLink) { <a [href]="m.webLink" target="_blank">{{ m.subject }}</a> } @else { {{ m.subject }} } ·
+                  }
+                  {{ m.start | date: 'HH:mm' : undefined : i18n.locale() }}–{{ m.end | date: 'HH:mm' : undefined : i18n.locale() }}
+                  · {{ m.organizerName }} · {{ 'voice.attendees' | t: { n: m.attendees.length } }}
+                  @if (m.client) { · {{ m.client }} }
+                  @if (r.meetingSource === 'manual') { · {{ 'min.manual' | t }} }
+                } @else {
+                  {{ 'min.noMeeting' | t }}
+                }
                 · {{ 'min.lines' | t: { n: r.lines } }}
               </div>
             </div>
@@ -59,6 +87,7 @@ function store(key: string, value: string) {
             @if (r.minutes.it || r.minutes.en) {
               <button class="link" (click)="toggleOpen(r.id)">{{ (open().has(r.id) ? 'min.hide' : 'min.show') | t }}</button>
             }
+            <button class="link" (click)="toggleEdit(r.id)" [disabled]="saving()">{{ 'min.edit' | t }}</button>
             <span class="spacer"></span>
             <div class="segmented mini" role="group" [attr.aria-label]="'min.lang' | t">
               @for (l of langs; track l) {
@@ -72,6 +101,44 @@ function store(key: string, value: string) {
                 [title]="'min.createHelp' | t">{{ (r.minutes.it || r.minutes.en ? 'min.recreate' : 'min.create') | t }}</button>
             }
           </div>
+          @if (editing() === r.id) {
+            <div class="voice-summary min-edit small">
+              <label>{{ 'min.name' | t }}
+                <input #nm type="text" maxlength="200" [value]="r.name ?? ''" [placeholder]="'min.namePh' | t"
+                  (keydown.enter)="save(r, nm.value, pj.value, mt.value)" (keydown.escape)="editing.set(null)" />
+              </label>
+              <label>{{ 'min.project' | t }}
+                <select #pj>
+                  <option value="">{{ 'min.noProject' | t }}</option>
+                  @for (p of projects.value() ?? []; track p.id) {
+                    <option [value]="p.id" [selected]="r.project?.id === p.id">{{ p.name }}@if (p.client) { · {{ p.client }} }</option>
+                  }
+                </select>
+              </label>
+              <label>{{ 'min.meeting' | t }}
+                <select #mt>
+                  <option value="" [selected]="r.meetingSource === 'auto'">{{ 'min.meetingAuto' | t }}</option>
+                  <option value="none" [selected]="r.meetingSource === 'manual' && !r.meeting">{{ 'min.meetingNone' | t }}</option>
+                  @for (m of list.value()?.meetings?.[r.date] ?? []; track m.id) {
+                    <option [value]="m.id" [selected]="r.meetingSource === 'manual' && r.meeting?.id === m.id">
+                      {{ m.start | date: 'HH:mm' : undefined : i18n.locale() }}–{{ m.end | date: 'HH:mm' : undefined : i18n.locale() }} {{ m.subject }}</option>
+                  }
+                </select>
+              </label>
+              <div class="min-edit-actions">
+                <button class="small primary" (click)="save(r, nm.value, pj.value, mt.value)" [disabled]="saving()">{{ 'min.save' | t }}</button>
+                <button class="small" (click)="editing.set(null)">{{ 'min.cancel' | t }}</button>
+                <span class="spacer"></span>
+                @if (r.prevFrom) {
+                  <button class="small" (click)="join(r, r.from, true)" [disabled]="saving() || running()" [title]="'min.joinHelp' | t">
+                    {{ 'min.joinPrev' | t: { t: r.prevFrom.slice(0, 5) } }}</button>
+                }
+                @for (j of r.joined; track j) {
+                  <button class="small" (click)="join(r, j, false)" [disabled]="saving() || running()">{{ 'min.split' | t: { t: j.slice(0, 5) } }}</button>
+                }
+              </div>
+            </div>
+          }
           @if (open().has(r.id)) {
             @if (shown(r); as m) {
               <div class="voice-summary">
@@ -90,10 +157,7 @@ function store(key: string, value: string) {
             }
           }
         </div>
-      } @empty {
-        @if (list.value()) { <div class="card empty">{{ 'min.none' | t }}</div> }
-      }
-    </div>
+    </ng-template>
   `,
 })
 export class MinutesPage {
@@ -103,6 +167,11 @@ export class MinutesPage {
 
   protected readonly days = signal(Number(stored(DAYS_KEY)) || 30);
   protected readonly list = httpResource<MinutesList>(() => `/api/minutes?days=${this.days()}`);
+  protected readonly projects = httpResource<Project[]>(() => '/api/projects');
+  protected readonly meetingRows = computed(() => (this.list.value()?.rows ?? []).filter((r) => r.meeting));
+  protected readonly uncatRows = computed(() => (this.list.value()?.rows ?? []).filter((r) => !r.meeting));
+  protected readonly editing = signal<string | null>(null);
+  protected readonly saving = signal(false);
   protected readonly job = signal<MinuteJob | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly open = signal<ReadonlySet<string>>(new Set());
@@ -168,6 +237,33 @@ export class MinutesPage {
     const n = new Set(this.open());
     if (n.has(id)) n.delete(id); else n.add(id);
     this.open.set(n);
+  }
+
+  protected toggleEdit(id: string) {
+    this.editing.update((e) => (e === id ? null : id));
+  }
+
+  protected save(r: MinuteRow, name: string, project: string, meetingId: string) {
+    return this.write(() => this.api.setVoiceLabel(r.date, r.from, { name: name.trim(), project, meetingId }), true);
+  }
+
+  /** Join the part starting at `from` to the recording before it, or split it off again. */
+  protected join(r: MinuteRow, from: string, join: boolean) {
+    return this.write(() => this.api.joinVoice(r.date, from, join), join);
+  }
+
+  private async write(fn: () => Promise<unknown>, close: boolean) {
+    this.error.set(null);
+    this.saving.set(true);
+    try {
+      await fn();
+      if (close) this.editing.set(null);
+      this.list.reload();
+    } catch (err: any) {
+      this.error.set(err?.error?.error ?? String(err));
+    } finally {
+      this.saving.set(false);
+    }
   }
 
   protected async create(r: MinuteRow) {

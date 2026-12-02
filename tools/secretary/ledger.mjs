@@ -195,9 +195,11 @@ function cmdVoice(args) {
   // calendar context written by the app (data/voice/<date>.context.json): a header before each discussion
   const header = (d) => {
     const m = d.meeting;
-    if (!m) return `### ${d.from}–${d.to} · conversazione (nessuna riunione in calendario)`;
+    // name / project set by Sebastiano on the Minutes page (the project is his choice: it wins over the candidates)
+    const set = `${d.name ? ` "${d.name}"` : ''}${d.project ? ` · progetto scelto da Sebastiano: ${d.project}` : ''}`;
+    if (!m) return `### ${d.from}–${d.to} · conversazione${set} (nessuna riunione in calendario)`;
     const proj = m.projects?.length ? `; cliente ${m.client}: ${m.projects.join(', ')}` : m.client ? `; cliente ${m.client}` : '';
-    return `### ${d.from}–${d.to} · riunione "${m.subject}" ${m.start.slice(0, 5)}–${m.end.slice(0, 5)} (org. ${m.organizer || '?'}, ${m.attendees} invitati${proj})`;
+    return `### ${d.from}–${d.to} · riunione "${m.subject}" ${m.start.slice(0, 5)}–${m.end.slice(0, 5)} (org. ${m.organizer || '?'}, ${m.attendees} invitati${proj})${set}`;
   };
   const files = existsSync(VOICE) ? readdirSync(VOICE).filter((f) => /^\d{4}-\d{2}-\d{2}\.md$/.test(f)).sort() : [];
   for (const f of files) {

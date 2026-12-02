@@ -574,6 +574,13 @@ select.sec-side-select { width: 100%; text-transform: capitalize; }
 .voice-sum-li { padding-left: 14px; position: relative; margin: 2px 0; }
 .voice-sum-li::before { content: '•'; position: absolute; left: 3px; }
 .voice-disc .voice-lines { margin-top: 6px; }
+h2.min-sec { margin: 18px 0 8px; }
+.min-edit { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; }
+.min-edit label { display: flex; flex-direction: column; gap: 2px; }
+.min-edit input { min-width: 240px; }
+.min-edit select { max-width: 340px; }
+.min-edit-actions { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.min-edit-actions .spacer { flex: 1; }
 
 /* start / stop in progress: grey, not clickable, small spinner over the microphone */
 .rail-btn.mic.busy { position: relative; background: var(--sidebar-active); color: var(--sidebar-text); cursor: progress; opacity: .85; }

@@ -5,11 +5,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
 import { config } from './config.ts';
 import { agentStatus, claudeBin, runClaude, type ClaudeRunState } from './agent.ts';
-import { buildDay, hms, isoLocal, type DayMeeting } from './voice-day.ts';
+import { buildDay, dayMeetings, hms, isoLocal, type DayMeeting, type Discussion } from './voice-day.ts';
 import { readDay } from './voice.ts';
 
 /**
- * Meeting minutes: the voice recordings that fall in an Outlook meeting (see voice-day.ts) and the minutes written
+ * Meeting minutes: the voice recordings of the last days (see voice-day.ts) — those in an Outlook meeting and the
+ * uncategorized ones (no meeting at that time), with the name / project / meeting / joins set by hand — and the minutes written
  * from them by the pjm-minutes skill ("Create minute"). The skill runs headless on a light model
  * (PJM_MINUTES_MODEL, default sonnet; PJM_MINUTES_EFFORT, default medium) and writes one run, two files:
  *   data/voice/minutes/<date>_<HHMMSS>-<HHMMSS>.input.md   transcript + calendar context (written here)
@@ -21,9 +22,13 @@ import { readDay } from './voice.ts';
 type Lang = 'it' | 'en';
 export interface MinuteDoc { file: string; title: string; from: string; to: string; createdAt: string; body: string }
 export interface MinuteRow {
-  id: string; date: string; from: string; to: string; meeting: DayMeeting; lines: number; words: number;
+  id: string; date: string; from: string; to: string; meeting: DayMeeting | null; lines: number; words: number;
   minutes: Record<Lang, MinuteDoc | null>;
+  name: string | null; project: { id: string; name: string } | null; meetingSource: 'auto' | 'manual';
+  /** Start times of the parts joined into this recording; start time of the recording before it (to join with). */
+  joined: string[]; prevFrom: string | null;
 }
+export interface DayMeetingRef { id: string; subject: string; start: string; end: string }
 interface MinuteJob extends ClaudeRunState {
   id: number; status: 'running' | 'ok' | 'error'; startedAt: string; finishedAt?: string;
   date: string; from: string; to: string; base: string; written: Lang[];
@@ -70,21 +75,27 @@ function voiceDays(days: number): string[] {
     .sort().reverse();
 }
 
-export function listMinutes(db: DatabaseSync, days: number): MinuteRow[] {
+export function listMinutes(db: DatabaseSync, days: number): { rows: MinuteRow[]; meetings: Record<string, DayMeetingRef[]> } {
   const rows: MinuteRow[] = [];
+  const meetings: Record<string, DayMeetingRef[]> = {};
+  const names = new Map((db.prepare('SELECT id, name FROM projects').all() as { id: string; name: string }[]).map((p) => [p.id, p.name]));
   for (const date of voiceDays(days)) {
     const docs = dayMinutes(date);
     const pick = (lang: Lang, from: string, to: string) =>
       docs[lang].filter((d) => d.from <= to && d.to >= from).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
-    const discussions = buildDay(db, date, false).discussions.filter((d) => d.meeting).reverse();
-    for (const d of discussions) {
+    const ds = buildDay(db, date, false).discussions;
+    meetings[date] = dayMeetings(db, date).map((m) => ({ id: m.id, subject: m.subject, start: m.start, end: m.end }));
+    for (let i = ds.length - 1; i >= 0; i--) {
+      const d = ds[i]!;
       rows.push({
-        id: d.id, date, from: d.from, to: d.to, meeting: d.meeting!, lines: d.lines.length, words: d.words,
+        id: d.id, date, from: d.from, to: d.to, meeting: d.meeting, lines: d.lines.length, words: d.words,
         minutes: { it: pick('it', d.from, d.to), en: pick('en', d.from, d.to) },
+        name: d.name, project: d.project ? { id: d.project, name: names.get(d.project) ?? d.project } : null,
+        meetingSource: d.meetingSource, joined: d.joined, prevFrom: ds[i - 1]?.from ?? null,
       });
     }
   }
-  return rows;
+  return { rows, meetings };
 }
 
 // ---------- "Create minute": the pjm-minutes skill through Claude Code ----------
@@ -101,19 +112,23 @@ const stepOf = (tool: string) => {
   return 'other';
 };
 
-function inputFile(date: string, from: string, to: string, m: DayMeeting, outIt: string, outEn: string): string {
+function inputFile(db: DatabaseSync, date: string, from: string, to: string, d: Discussion, outIt: string, outEn: string): string {
   const lines = readDay(date).filter((l) => l.time >= from && l.time <= to);
   if (!lines.length) throw Object.assign(new Error('No transcript lines in that range'), { status: 404 });
-  const people = m.attendees.slice(0, 30).join(', ') + (m.attendees.length > 30 ? ` (+${m.attendees.length - 30})` : '');
+  const m = d.meeting;
+  const people = m ? m.attendees.slice(0, 30).join(', ') + (m.attendees.length > 30 ? ` (+${m.attendees.length - 30})` : '') : '';
+  const proj = d.project ? (db.prepare('SELECT id, name FROM projects WHERE id = ?').get(d.project) as { id: string; name: string } | undefined) : undefined;
   return [
     '# Meeting minute input (written by the PJM aid app)', '',
     `date: ${date}`, `from: ${from}`, `to: ${to}`,
-    `meeting: ${m.subject}`,
-    `scheduled: ${hms(new Date(m.start)).slice(0, 5)}–${hms(new Date(m.end)).slice(0, 5)}`,
-    `organizer: ${m.organizerName ?? '-'}${m.isOrganizer ? ' (Sebastiano)' : ''}`,
+    `name: ${d.name ?? '-'}`,
+    `meeting: ${m ? m.subject : '- (no calendar meeting: informal conversation, call or dictation)'}`,
+    `scheduled: ${m ? `${hms(new Date(m.start)).slice(0, 5)}–${hms(new Date(m.end)).slice(0, 5)}` : '-'}`,
+    `organizer: ${m ? `${m.organizerName ?? '-'}${m.isOrganizer ? ' (Sebastiano)' : ''}` : '-'}`,
     `attendees: ${people || '-'}`,
-    `client: ${m.client ?? '-'}`,
-    `candidate projects: ${m.projects.length ? m.projects.map((p) => `${p.id} ${p.name}`).join('; ') : '-'}`,
+    `client: ${m?.client ?? '-'}`,
+    `project (set by Sebastiano): ${proj ? `${proj.id} ${proj.name}` : '-'}`,
+    `candidate projects: ${m?.projects.length ? m.projects.map((p) => `${p.id} ${p.name}`).join('; ') : '-'}`,
     `output it: ${outIt}`, `output en: ${outEn}`, '',
     `## Transcript (automatic, local Whisper; voices are mixed and unlabelled; ${lines.length} lines)`, '',
     ...lines.map((l) => `${l.time} ${l.text}`), '',
@@ -126,15 +141,15 @@ export function startMinute(db: DatabaseSync, date: string, from: string, to: st
   }
   if (current) throw Object.assign(new Error('A minute is already being written'), { status: 409 });
   if (!agentStatus().available) throw Object.assign(new Error(`Claude Code not found ("${claudeBin()} --version" failed)`), { status: 503 });
-  const d = buildDay(db, date, false).discussions.find((x) => x.meeting && x.from <= to && x.to >= from);
-  if (!d?.meeting) throw Object.assign(new Error('No recorded meeting in that range'), { status: 404 });
+  const d = buildDay(db, date, false).discussions.find((x) => x.from <= to && x.to >= from);
+  if (!d) throw Object.assign(new Error('No recording in that range'), { status: 404 });
 
   fs.mkdirSync(minutesDir(), { recursive: true });
   const base = `${date}_${from.replace(/:/g, '')}-${to.replace(/:/g, '')}`;
   const outIt = rel(path.join(minutesDir(), `${base}.it.md`));
   const outEn = rel(path.join(minutesDir(), `${base}.en.md`));
   const input = rel(path.join(minutesDir(), `${base}.input.md`));
-  fs.writeFileSync(path.join(config.root, input), inputFile(date, from, to, d.meeting, outIt, outEn), 'utf8');
+  fs.writeFileSync(path.join(config.root, input), inputFile(db, date, from, to, d, outIt, outEn), 'utf8');
 
   const startedAt = new Date().toISOString();
   const job: MinuteJob = { id: ++seq, status: 'running', startedAt, date, from, to, base, written: [], steps: [], denials: [] };
@@ -164,7 +179,7 @@ export function minutesRouter(db: DatabaseSync): Router {
   const r = Router();
   r.get('/', (req, res) => {
     const days = Math.max(1, Math.min(365, Number(req.query['days']) || 30));
-    res.json({ rows: listMinutes(db, days), job: minuteJob(), model: model(), effort: effort() });
+    res.json({ ...listMinutes(db, days), job: minuteJob(), model: model(), effort: effort() });
   });
   r.get('/job', (_req, res) => res.json(minuteJob()));
   r.post('/', (req, res) => {

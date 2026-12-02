@@ -15,6 +15,9 @@ import { startSecretary } from './secretary.ts';
  *   lines outside meetings are split where speech pauses for more than 5 minutes.
  * - data/voice/<date>.context.json keeps those discussions with their meeting, so `ledger.mjs voice` can print a
  *   header with the calendar context before each discussion (the secretary uses it to assign projects).
+ * - data/voice/<date>.labels.json keeps what Sebastiano set by hand on the Minutes page (keyed by the discussion's
+ *   start time): a name, a project, a meeting chosen in place of the automatic match ('none' = no meeting), and the
+ *   discussions joined to the one before them (`joins`).
  * - "Riassumi" starts a secretary run (mode summary, references/summary.md) that writes
  *   data/voice/summaries/<date>_<HHMMSS>-<HHMMSS>.md, a copy in the project's personal folder, and the ledger items.
  */
@@ -29,7 +32,11 @@ export interface SummaryInfo {
 export interface Discussion {
   id: string; from: string; to: string; fromIso: string; toIso: string; meeting: DayMeeting | null;
   lines: VoiceLine[]; words: number; summary: SummaryInfo | null;
+  /** Set by hand (labels file): name, project id, whether the meeting was chosen by hand, start times of the joined parts. */
+  name: string | null; project: string | null; meetingSource: 'auto' | 'manual'; joined: string[];
 }
+export interface DayLabel { name?: string | null; project?: string | null; meetingId?: string | null }
+export interface DayLabels { labels: Record<string, DayLabel>; joins: string[] }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d\d:\d\d:\d\d$/;
@@ -120,6 +127,70 @@ export function daySummaries(date: string): SummaryInfo[] {
     .map(parseSummary).filter((s): s is SummaryInfo => !!s).sort((a, b) => a.from.localeCompare(b.from));
 }
 
+// ---------- labels (names, projects, meetings and joins set by hand) ----------
+
+const labelsFile = (date: string) => path.join(config.voiceDir, `${date}.labels.json`);
+
+export function readLabels(date: string): DayLabels {
+  try {
+    const j = JSON.parse(fs.readFileSync(labelsFile(date), 'utf8')) as Partial<DayLabels>;
+    return { labels: j.labels && typeof j.labels === 'object' ? j.labels : {}, joins: Array.isArray(j.joins) ? j.joins.filter((x) => TIME_RE.test(x)) : [] };
+  } catch {
+    return { labels: {}, joins: [] };
+  }
+}
+
+function writeLabels(date: string, l: DayLabels) {
+  for (const [k, v] of Object.entries(l.labels)) if (!v.name && !v.project && !v.meetingId) delete l.labels[k];
+  l.joins = [...new Set(l.joins)].sort();
+  fs.mkdirSync(config.voiceDir, { recursive: true });
+  fs.writeFileSync(labelsFile(date), JSON.stringify(l, null, 1), 'utf8');
+}
+
+const bad = (msg: string, status = 400) => Object.assign(new Error(msg), { status });
+
+/** Name / project / meeting of the discussion starting at `from`. undefined = unchanged; null or '' = cleared (meeting: automatic). */
+export function setLabel(db: DatabaseSync, date: string, from: string, patch: DayLabel) {
+  if (!DATE_RE.test(date) || !TIME_RE.test(from)) throw bad('date and from (HH:MM:SS) required');
+  const day = buildDay(db, date, false);
+  if (!day.discussions.some((d) => d.from === from)) throw bad('No recording starts at that time', 404);
+  const l = readLabels(date);
+  const cur = { ...(l.labels[from] ?? {}) };
+  if (patch.name !== undefined) cur.name = patch.name?.trim().slice(0, 200) || null;
+  if (patch.project !== undefined) {
+    if (patch.project && !db.prepare('SELECT 1 FROM projects WHERE id = ?').get(patch.project)) throw bad('Unknown project');
+    cur.project = patch.project || null;
+  }
+  if (patch.meetingId !== undefined) {
+    if (patch.meetingId && patch.meetingId !== 'none' && !dayMeetings(db, date).some((m) => m.id === patch.meetingId)) throw bad('Unknown meeting for that day');
+    cur.meetingId = patch.meetingId || null;
+  }
+  l.labels[from] = cur;
+  writeLabels(date, l);
+  return buildDay(db, date);
+}
+
+/** Joins the discussion starting at `from` to the one before it (join = true), or splits a joined part off again. */
+export function setJoin(db: DatabaseSync, date: string, from: string, join: boolean) {
+  if (!DATE_RE.test(date) || !TIME_RE.test(from)) throw bad('date and from (HH:MM:SS) required');
+  const l = readLabels(date);
+  if (join) {
+    const ds = buildDay(db, date, false).discussions;
+    const i = ds.findIndex((d) => d.from === from);
+    if (i < 1) throw bad('No earlier recording to join', 404);
+    l.joins.push(from);
+    // the joined part's label moves to the whole when the earlier one has none
+    const prev = ds[i - 1]!.from;
+    if (l.labels[from] && !l.labels[prev]) l.labels[prev] = l.labels[from]!;
+    delete l.labels[from];
+  } else {
+    if (!l.joins.includes(from)) throw bad('That recording is not joined', 404);
+    l.joins = l.joins.filter((x) => x !== from);
+  }
+  writeLabels(date, l);
+  return buildDay(db, date);
+}
+
 // ---------- the day ----------
 
 /** writeCtx = false: read-only (the minutes list scans many days and must not rewrite their context files). */
@@ -127,7 +198,7 @@ export function buildDay(db: DatabaseSync, date: string, writeCtx = true) {
   const lines = readDay(date);
   const meetings = dayMeetings(db, date);
   const summaries = daySummaries(date);
-  const discussions: Discussion[] = [];
+  const raw: Discussion[] = [];
   let cur: Discussion | null = null;
   let lastT = 0;
   for (const l of lines) {
@@ -135,15 +206,38 @@ export function buildDay(db: DatabaseSync, date: string, writeCtx = true) {
     const m = meetingAt(meetings, t);
     const same = cur && (cur.meeting?.id ?? null) === (m?.id ?? null) && (m || t - lastT <= GAP_MS);
     if (!same) {
-      cur = { id: `${date}_${l.time.replace(/:/g, '')}`, from: l.time, to: l.time, fromIso: '', toIso: '', meeting: m, lines: [], words: 0, summary: null };
-      discussions.push(cur);
+      cur = { id: `${date}_${l.time.replace(/:/g, '')}`, from: l.time, to: l.time, fromIso: '', toIso: '', meeting: m, lines: [], words: 0, summary: null,
+        name: null, project: null, meetingSource: 'auto', joined: [] };
+      raw.push(cur);
     }
     cur!.lines.push(l);
     cur!.to = l.time;
     cur!.words += l.text.split(/\s+/).length;
     lastT = t;
   }
+  // joins set by hand: a part takes the place of nothing, it extends the discussion before it
+  const labels = readLabels(date);
+  const discussions: Discussion[] = [];
+  for (const d of raw) {
+    const prev = discussions.at(-1);
+    if (prev && labels.joins.includes(d.from)) {
+      prev.lines.push(...d.lines);
+      prev.to = d.to;
+      prev.words += d.words;
+      prev.meeting ??= d.meeting;
+      prev.joined.push(d.from);
+    } else discussions.push(d);
+  }
   for (const d of discussions) {
+    const lb = labels.labels[d.from];
+    if (lb) {
+      d.name = lb.name || null;
+      d.project = lb.project || null;
+      if (lb.meetingId) {
+        d.meeting = lb.meetingId === 'none' ? null : meetings.find((m) => m.id === lb.meetingId) ?? d.meeting;
+        d.meetingSource = 'manual';
+      }
+    }
     d.fromIso = isoLocal(lineDate(date, d.from));
     d.toIso = isoLocal(lineDate(date, d.to));
     // newest summary whose range overlaps the discussion
@@ -164,7 +258,7 @@ function writeContext(date: string, discussions: Discussion[]) {
   const ctx = {
     date, generatedAt: isoLocal(new Date()),
     discussions: discussions.map((d) => ({
-      from: d.from, to: d.to,
+      from: d.from, to: d.to, name: d.name, project: d.project,
       meeting: d.meeting && {
         subject: d.meeting.subject, start: hms(new Date(d.meeting.start)), end: hms(new Date(d.meeting.end)),
         organizer: d.meeting.organizerName, attendees: d.meeting.attendees.length,
@@ -193,13 +287,14 @@ export function startSummary(db: DatabaseSync, date: string, from: string, to: s
   fs.mkdirSync(summariesDir(), { recursive: true });
   const out = path.relative(config.root, path.join(summariesDir(), `${date}_${from.replace(/:/g, '')}-${to.replace(/:/g, '')}.md`)).replace(/\\/g, '/');
   const m = d?.meeting;
+  const label = d?.name || d?.project ? ` Set by Sebastiano: ${d.name ? `name "${d.name}"` : ''}${d.name && d.project ? ', ' : ''}${d.project ? `project ${d.project}` : ''}.` : '';
   const people = m ? m.attendees.slice(0, 20).join(', ') + (m.attendees.length > 20 ? ` (+${m.attendees.length - 20})` : '') : '';
   const calendar = m
     ? `Calendar: meeting "${m.subject}", ${hms(new Date(m.start)).slice(0, 5)}–${hms(new Date(m.end)).slice(0, 5)}, organizer ${m.organizerName ?? '?'}`
       + `${people ? `, attendees: ${people}` : ''}. Candidate projects: ${m.projects.length ? m.projects.map((p) => `${p.id} ${p.name}`).join('; ') : 'none matched (decide from the content)'}.`
     : 'Calendar: no meeting at that time (an informal conversation, a call or dictation).';
   const task = `secretary summary as in references/summary.md. Discussion of ${date}, from ${isoLocal(lineDate(date, from))} `
-    + `to ${isoLocal(lineDate(date, to))} (${lines.length} transcript lines). ${calendar} Output file: ${out}. `
+    + `to ${isoLocal(lineDate(date, to))} (${lines.length} transcript lines). ${calendar}${label} Output file: ${out}. `
     + `Summary language: ${lang === 'en' ? 'English' : 'Italian'}.`;
   return startSecretary(db, 'summary', lang, task);
 }
@@ -219,6 +314,26 @@ export function voiceDayRouter(db: DatabaseSync): Router {
     const q = req.query['date'];
     const date = typeof q === 'string' && DATE_RE.test(q) ? q : isoLocal(new Date()).slice(0, 10);
     res.json(buildDay(db, date));
+  });
+
+  const send = (res: import('express').Response, fn: () => unknown) => {
+    try {
+      res.json(fn());
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      res.status(e.status ?? 500).json({ error: e.message });
+    }
+  };
+  /** Name, project and meeting of a recording (Minutes page). */
+  r.put('/label', (req, res) => {
+    const b = (req.body ?? {}) as { date?: string; from?: string } & DayLabel;
+    const str = (v: unknown) => (v === undefined ? undefined : typeof v === 'string' ? v : null);
+    send(res, () => setLabel(db, String(b.date), String(b.from), { name: str(b.name), project: str(b.project), meetingId: str(b.meetingId) }));
+  });
+  /** Join a recording to the one before it, or split it off again. */
+  r.post('/join', (req, res) => {
+    const b = (req.body ?? {}) as { date?: string; from?: string; join?: boolean };
+    send(res, () => setJoin(db, String(b.date), String(b.from), b.join !== false));
   });
 
   r.post('/summaries', (req, res) => {
