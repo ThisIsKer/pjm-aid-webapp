@@ -580,3 +580,8 @@ select.sec-side-select { width: 100%; text-transform: capitalize; }
 .rail-btn.mic .mic-spinner { position: absolute; right: 2px; bottom: 2px; width: 10px; height: 10px; border-width: 2px; }
 
 .voice-min { width: 64px; margin: 0 4px; }
+
+/* ---------- Meeting minutes ---------- */
+.minutes-list { max-width: 1100px; }
+.minutes-list .voice-disc { padding: 10px 14px; margin-bottom: 10px; }
+.minutes-list .voice-disc .time { flex-basis: 96px; }

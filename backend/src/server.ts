@@ -11,6 +11,7 @@ import { importSnapshotIfPresent } from './snapshot.ts';
 import { apiRouter } from './routes.ts';
 import { startVoiceWatchdog, voiceRouter } from './voice.ts';
 import { voiceDayRouter } from './voice-day.ts';
+import { minutesRouter } from './minutes.ts';
 import { watchLocalSharePoint } from './localsp.ts';
 import { generateAutoTodos, loadAutoTodoRules } from './autotodo.ts';
 
@@ -62,11 +63,12 @@ const app = express();
 app.use(express.json({ limit: '5mb' }));
 // Keep data/registry.json (read by Claude) in step with every change made through the API.
 app.use('/api', (req, res, next) => {
-  if (req.method !== 'GET' && !req.path.startsWith('/voice')) res.on('finish', () => res.statusCode < 400 && exportRegistry(db));
+  if (req.method !== 'GET' && !req.path.startsWith('/voice') && !req.path.startsWith('/minutes')) res.on('finish', () => res.statusCode < 400 && exportRegistry(db));
   next();
 });
 app.use('/api/voice', voiceRouter(db));
 app.use('/api/voice', voiceDayRouter(db));
+app.use('/api/minutes', minutesRouter(db));
 app.use('/api', apiRouter(db, sharepoint));
 
 // Production mode: serve the built Angular app from the same port.

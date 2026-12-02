@@ -39,6 +39,7 @@ export class App {
     { path: '/dashboard', label: 'nav.dashboard' },
     { path: '/projects', label: 'nav.projects' },
     { path: '/secretary', label: 'nav.secretary' },
+    { path: '/minutes', label: 'nav.minutes' },
     { path: '/mail', label: 'nav.mail' },
     { path: '/todo', label: 'nav.todo' },
     { path: '/docs', label: 'nav.docs' },

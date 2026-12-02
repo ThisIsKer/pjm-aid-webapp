@@ -253,6 +253,16 @@ const IT: Dict = {
   'voice.silenceStopHelp': 'Ferma l\'ascolto (e Whisper) dopo questi minuti senza parlato; 0 = mai. Prima dell\'inizio di una riunione il silenzio non conta.',
   'voice.silenceStopped': 'fermato dopo {n} minuti di silenzio',
   'nav.voiceOnAuto': 'In ascolto per «{m}» ({n} righe oggi): clicca per fermarlo',
+  'nav.minutes': 'Verbali riunioni', 'min.title': 'Verbali delle riunioni',
+  'min.help': 'Le registrazioni dell\'ascolto che cadono in una riunione del calendario Outlook. «Crea verbale» fa scrivere a Claude (modello leggero) il verbale in italiano e in inglese; con IT / EN scegli quale vedere.',
+  'min.model': 'Modello: {m} · impegno {e}', 'min.modelHelp': 'Modello e impegno usati da «Crea verbale» (variabili PJM_MINUTES_MODEL e PJM_MINUTES_EFFORT del backend).',
+  'min.lastDays': 'Ultimi {n} giorni', 'min.lines': '{n} righe', 'min.done': 'verbale', 'min.show': 'Mostra verbale', 'min.hide': 'Nascondi verbale',
+  'min.lang': 'Lingua del verbale', 'min.create': 'Crea verbale', 'min.recreate': 'Rifai verbale',
+  'min.createHelp': 'Claude legge la trascrizione della riunione e scrive il verbale in italiano e in inglese (data/voice/minutes).',
+  'min.written': 'scritto il {t}', 'min.copy': 'Copia', 'min.copied': 'Copiato', 'min.noLang': 'Verbale {l} non disponibile: rifai il verbale.',
+  'min.none': 'Nessuna registrazione di riunioni nel periodo.',
+  'min.step.start': 'Avvio di Claude…', 'min.step.skill': 'Avvio della skill…', 'min.step.read': 'Lettura della trascrizione…',
+  'min.step.write': 'Scrittura del verbale…', 'min.step.other': 'Verbale in corso…',
 };
 
 const EN: Dict = {
@@ -504,6 +514,16 @@ const EN: Dict = {
   'voice.silenceStopHelp': 'Stops listening (and Whisper) after these minutes without speech; 0 = never. Silence does not count before a meeting has started.',
   'voice.silenceStopped': 'stopped after {n} minutes of silence',
   'nav.voiceOnAuto': 'Listening for "{m}" ({n} lines today): click to stop',
+  'nav.minutes': 'Meeting minutes', 'min.title': 'Meeting minutes',
+  'min.help': 'Voice recordings that fall in an Outlook calendar meeting. "Create minute" has Claude (light model) write the minute in Italian and English; IT / EN chooses which one is shown.',
+  'min.model': 'Model: {m} · effort {e}', 'min.modelHelp': 'Model and effort used by "Create minute" (backend variables PJM_MINUTES_MODEL and PJM_MINUTES_EFFORT).',
+  'min.lastDays': 'Last {n} days', 'min.lines': '{n} lines', 'min.done': 'minute', 'min.show': 'Show minute', 'min.hide': 'Hide minute',
+  'min.lang': 'Minute language', 'min.create': 'Create minute', 'min.recreate': 'Redo minute',
+  'min.createHelp': 'Claude reads the meeting transcript and writes the minute in Italian and English (data/voice/minutes).',
+  'min.written': 'written {t}', 'min.copy': 'Copy', 'min.copied': 'Copied', 'min.noLang': '{l} minute not available: redo the minute.',
+  'min.none': 'No recorded meetings in this period.',
+  'min.step.start': 'Starting Claude…', 'min.step.skill': 'Loading the skill…', 'min.step.read': 'Reading the transcript…',
+  'min.step.write': 'Writing the minute…', 'min.step.other': 'Writing the minute…',
 };
 
 const DICTS: Record<Lang, Dict> = { it: IT, en: EN };

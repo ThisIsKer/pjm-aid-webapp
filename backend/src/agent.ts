@@ -72,13 +72,13 @@ export interface ClaudeRunState {
 }
 
 /**
- * Runs Claude Code headless in the repo folder with `prompt` on stdin and parses its stream-json output into
+ * Runs Claude Code headless in the repo folder with `prompt` on stdin (extraArgs: e.g. --model / --effort) and parses its stream-json output into
  * `state` (steps, final message, cost, denied tools). `onExit` is called once, when the process ends.
  */
 export function runClaude(state: ClaudeRunState, prompt: string, stepOf: (tool: string) => string,
-  onExit: (code: number | null, spawnError?: Error) => void): ChildProcess {
+  onExit: (code: number | null, spawnError?: Error) => void, extraArgs: string[] = []): ChildProcess {
   // Prompt goes through stdin: no quoting problems with the Windows shell.
-  const child = spawn(claudeBin(), ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none'], {
+  const child = spawn(claudeBin(), ['-p', '--output-format', 'stream-json', '--verbose', '--permission-prompts', 'none', ...extraArgs], {
     cwd: config.root, shell: isWin, windowsHide: true, env: { ...process.env },
   });
   child.stdin?.end(prompt);

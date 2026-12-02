@@ -50,7 +50,7 @@ export function isoLocal(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
     + `${off >= 0 ? '+' : '-'}${pad(Math.floor(Math.abs(off) / 60))}:${pad(Math.abs(off) % 60)}`;
 }
-const hms = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+export const hms = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 
 // ---------- calendar ----------
 
@@ -122,7 +122,8 @@ export function daySummaries(date: string): SummaryInfo[] {
 
 // ---------- the day ----------
 
-export function buildDay(db: DatabaseSync, date: string) {
+/** writeCtx = false: read-only (the minutes list scans many days and must not rewrite their context files). */
+export function buildDay(db: DatabaseSync, date: string, writeCtx = true) {
   const lines = readDay(date);
   const meetings = dayMeetings(db, date);
   const summaries = daySummaries(date);
@@ -149,7 +150,7 @@ export function buildDay(db: DatabaseSync, date: string) {
     d.summary = summaries.filter((s) => s.from <= d.to && s.to >= d.from).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
   }
   const recorded = new Set(discussions.map((d) => d.meeting?.id).filter(Boolean));
-  writeContext(date, discussions);
+  if (writeCtx) writeContext(date, discussions);
   return {
     date, discussions,
     meetingsWithoutAudio: meetings.filter((m) => !recorded.has(m.id)),

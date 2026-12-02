@@ -345,6 +345,11 @@ backend and **always off after a backend restart**. `backend/src/voice.ts`, `fro
   questions / Technical details), a copy in the project's personal folder (`Riunioni\`), and applies a delta with the
   items (source `voice`) and a `note_updated` event. A summary is shown on the discussion whose time range it overlaps;
   "Redo summary" overwrites it.
+- **Meeting minutes** (`backend/src/minutes.ts`, page `/minutes`): lists the discussions matched with a calendar meeting
+  (last 7–90 days). "Create minute" writes `data/voice/minutes/<date>_<HHMMSS>-<HHMMSS>.input.md` (calendar header +
+  transcript) and runs the **pjm-minutes** skill headless with `--model sonnet --effort medium` (`PJM_MINUTES_MODEL`,
+  `PJM_MINUTES_EFFORT`): one Read, two Writes → `<base>.it.md` and `<base>.en.md` (same content, translated). No ledger
+  writes. One run at a time, job kept in memory; each row has an IT / EN switch choosing the minute shown.
 
 Settings live in `app_settings` (`voice.enabled`, `voice.language`, `voice.exe`, `voice.model`, `voice.threads`,
 `voice.url`, `voice.autoStart`, `voice.autoStartMinutes`, `voice.silenceStopMinutes`); voice API calls don't trigger the registry export.
@@ -439,6 +444,8 @@ Full example: `docs/examples/snapshot.example.json`.
 | POST | `/voice/segments` | body `audio/wav` (16 kHz mono), header `X-Voice-Start` → `{ text }` (null when dropped); 409 when not listening |
 | GET | `/voice/day?date=` | discussions (lines, matched meeting, summary) + meetings without audio; refreshes `<date>.context.json` |
 | POST | `/voice/summaries` | `{ date, from, to, lang }` (HH:MM:SS) → starts the summary run (202, secretary job; 409 if one is running) |
+| GET | `/minutes?days=` | recorded meetings with their IT / EN minutes, current or last minute job, model and effort |
+| POST | `/minutes` · GET `/minutes/job` | `{ date, from, to }` (HH:MM:SS) → runs pjm-minutes (202; 409 if one is running) · running or last job |
 | GET/DELETE | `/voice/transcripts?date=` · `/voice/transcripts/:date/:index?time=` | a day's lines / delete one line |
 | POST | `/secretary/run` · GET `/secretary/jobs/current` | `{ mode: ingest \| recap, lang }` — run the pjm-secretary skill headless (409 if one is running) · running or last run |
 

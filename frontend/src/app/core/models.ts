@@ -326,3 +326,16 @@ export interface VoiceDiscussion {
   lines: VoiceLine[]; words: number; summary: VoiceSummary | null;
 }
 export interface VoiceDay { date: string; discussions: VoiceDiscussion[]; meetingsWithoutAudio: VoiceMeeting[]; calendarSynced: boolean }
+
+/** Meeting minutes (/api/minutes): recordings inside a calendar meeting and the minutes written by pjm-minutes. */
+export type MinuteLang = 'it' | 'en';
+export interface MinuteDoc { file: string; title: string; from: string; to: string; createdAt: string; body: string }
+export interface MinuteRow {
+  id: string; date: string; from: string; to: string; meeting: VoiceMeeting; lines: number; words: number;
+  minutes: Record<MinuteLang, MinuteDoc | null>;
+}
+export interface MinuteJob {
+  id: number; status: 'running' | 'ok' | 'error'; startedAt: string; finishedAt?: string; date: string; from: string; to: string;
+  base: string; written: MinuteLang[]; steps: { at: string; label: string; count: number }[]; error?: string; costUsd?: number;
+}
+export interface MinutesList { rows: MinuteRow[]; job: MinuteJob | null; model: string; effort: string }

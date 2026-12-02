@@ -1,12 +1,21 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob } from './models';
+import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob } from './models';
 
 /** Write operations. Reads use httpResource() directly in the pages. */
 @Injectable({ providedIn: 'root' })
 export class Api {
   private readonly http = inject(HttpClient);
+
+  /** "Create minute": pjm-minutes run on the recorded meeting date from..to (HH:MM:SS). */
+  createMinute(date: string, from: string, to: string) {
+    return firstValueFrom(this.http.post<MinuteJob>('/api/minutes', { date, from, to }));
+  }
+
+  minuteJob() {
+    return firstValueFrom(this.http.get<MinuteJob | null>('/api/minutes/job'));
+  }
 
   updateProject(id: string, body: Partial<Project>) {
     return firstValueFrom(this.http.patch<Project>(`/api/projects/${id}`, body));
