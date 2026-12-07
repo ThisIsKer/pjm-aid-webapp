@@ -185,18 +185,13 @@ export class Api {
     );
   }
 
-  /** Cezanne overtime: browser state, running job and the requests already filed (for one day). */
+  /** Cezanne overtime: bridge extension connected, running job and the requests already filed (for one day). */
   cezanneStatus(date?: string) {
     return firstValueFrom(this.http.get<CezanneStatus>(`/api/cezanne/status${date ? `?date=${date}` : ''}`));
   }
 
   cezanneJob() {
     return firstValueFrom(this.http.get<CezanneJob | null>('/api/cezanne/job'));
-  }
-
-  /** Opens the Cezanne window and signs in (sign-in window on screen if needed). */
-  cezanneConnect() {
-    return firstValueFrom(this.http.post<CezanneJob>('/api/cezanne/connect', {}));
   }
 
   /** Files one overtime request (draft = leave it in "Bozza"). */

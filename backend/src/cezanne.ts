@@ -12,10 +12,9 @@ import { config } from './config.ts';
  * The request bodies are replayed from data/cezanne/templates.json (built by tools/cezanne/build-templates.mjs from a HAR
  * of one request done by hand); only the date, note, times and the per-request GUIDs change.
  *
- * Sign-in: the calls run inside a Microsoft Edge window driven by playwright-core with its own profile
- * (data/cezanne/browser-profile), kept off-screen. The first time — or when the Entra ID session expires — the window is
- * brought on screen for the sign-in, then hidden again. No password or token is stored by the app: the calls are `fetch`es
- * made by the Cezanne page itself (its cookies, plus the bearer token the page last sent, if any).
+ * Sign-in: none in the app. The calls run in the user's own browser, in a Cezanne tab already signed in, through the small
+ * "PJM aid – Cezanne bridge" extension (tools/cezanne-extension): they are `fetch`es made by the Cezanne page itself (its
+ * cookies, plus the bearer token the page last sent, if any). No password or token reaches the app.
  */
 
 type J = any; // Cezanne DataSets are large, loosely typed JSON
@@ -25,7 +24,7 @@ export interface Templates {
 }
 export interface OvertimeRequest { date: string; hours: number; start: string; end: string; note: string; draft: boolean }
 export type CezanneCall = (method: 'GET' | 'POST', apiPath: string, body?: unknown) => Promise<J>;
-export type OvertimeStep = 'browser' | 'login' | 'start' | 'viewForTask' | 'retrieve' | 'save' | 'hours' | 'submit';
+export type OvertimeStep = 'browser' | 'start' | 'viewForTask' | 'retrieve' | 'save' | 'hours' | 'submit';
 
 export class StepError extends Error {
   step: OvertimeStep;
@@ -38,7 +37,6 @@ export class StepError extends Error {
 const dir = () => path.join(config.dataDir, 'cezanne');
 const templatesFile = () => path.join(dir(), 'templates.json');
 const logFile = () => path.join(dir(), 'log.json');
-const profileDir = () => path.join(dir(), 'browser-profile');
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -136,7 +134,7 @@ export async function fileOvertime(t: Templates, req: OvertimeRequest, call: Cez
   const r1 = await call('POST', '/view/update', u1);
   if (r1?.success !== true) throw new StepError('hours', `${messages(r1) || 'Cezanne did not save the hours'} — the request is in Bozza`);
   const after = tableOf(outDataSet(r1), 'PERSONABSENCEEVENTDETAILS');
-  const total = after?.rows?.[0]?.[0]?.[colIndex(after, 'TOTALWORKINGHOURS')];
+  const total = after?.rows?.[0]?.[0]?.[colIndex(det, 'TOTALWORKINGHOURS')]; // same columns as the request
   if (typeof total === 'number' && Math.abs(total - req.hours) > 0.01) {
     throw new StepError('hours', `Cezanne computed ${total} h instead of ${req.hours} h: the request is in Bozza, check it in Cezanne`);
   }
@@ -150,148 +148,59 @@ export async function fileOvertime(t: Templates, req: OvertimeRequest, call: Cez
   return { ...done, status: 'sent' };
 }
 
-// ---------- Edge window (playwright-core) ----------
+// ---------- browser extension bridge ----------
+//
+// The calls run in the user's own browser, in a signed-in Cezanne tab, through the "PJM aid – Cezanne bridge" extension
+// (tools/cezanne-extension). Its background script long-polls POST /api/cezanne/ext/poll for the next call, the content script
+// runs it as a `fetch` of the Cezanne page (its cookies and bearer token) and posts the answer to /api/cezanne/ext/result.
+// Both are POSTs with a JSON body, so a web page cannot trigger them without a CORS preflight (which is not answered).
 
-interface PwRequest { url(): string; allHeaders(): Promise<Record<string, string>> }
-interface PwResponse { url(): string; status(): number }
-interface PwPage {
-  url(): string; isClosed(): boolean; bringToFront(): Promise<void>;
-  goto(url: string, o?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
-  evaluate<R, A>(fn: (arg: A) => Promise<R>, arg: A): Promise<R>;
+interface PendingCall {
+  id: number; method: string; path: string; body: string | null; taken: boolean; timer?: NodeJS.Timeout;
+  resolve: (r: { status: number; text: string }) => void; reject: (e: Error) => void;
 }
-interface PwCdp { send(method: string, params?: object): Promise<J> }
-interface PwContext {
-  pages(): PwPage[]; newPage(): Promise<PwPage>; close(): Promise<void>; newCDPSession(page: PwPage): Promise<PwCdp>;
-  on(event: 'request', cb: (r: PwRequest) => void): void;
-  on(event: 'response', cb: (r: PwResponse) => void): void;
-  on(event: 'close', cb: () => void): void;
-}
-interface PwChromium { launchPersistentContext(dir: string, options: object): Promise<PwContext> }
-
-let chromium: PwChromium | null | undefined;
-async function loadPlaywright(): Promise<PwChromium | null> {
-  if (chromium !== undefined) return chromium;
-  try {
-    const name = 'playwright-core';
-    const mod = await import(name);
-    chromium = (mod.chromium ?? mod.default?.chromium ?? null) as PwChromium | null;
-  } catch {
-    chromium = null;
-  }
-  return chromium;
-}
-
-type BrowserState = 'closed' | 'starting' | 'login' | 'ready';
-const session = {
-  ctx: null as PwContext | null, page: null as PwPage | null, state: 'closed' as BrowserState,
-  auth: null as string | null, apiOkAt: 0, idle: undefined as NodeJS.Timeout | undefined,
-};
-const IDLE_MS = 15 * 60_000;
+type Waiter = (c: PendingCall | null) => void;
+const bridge = { seenAt: 0, seq: 0, calls: [] as PendingCall[], waiters: [] as Waiter[], focusApp: false };
+const POLL_HOLD_MS = 25_000;
+const CALL_TIMEOUT_MS = 90_000;
+/** Connected = a Cezanne tab with the extension polled recently (a poll is held up to 25 s). */
+export const extensionConnected = () => Date.now() - bridge.seenAt < POLL_HOLD_MS + 15_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function waitFor(cond: () => boolean, ms: number): Promise<boolean> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (cond()) return true;
-    await sleep(500);
-  }
-  return cond();
-}
 
-async function closeBrowser() {
-  clearTimeout(session.idle);
-  const ctx = session.ctx;
-  Object.assign(session, { ctx: null, page: null, state: 'closed', auth: null, apiOkAt: 0 });
-  await ctx?.close().catch(() => {});
-}
-
-/** On screen for the Entra ID sign-in, off screen otherwise (the window must stay open for the calls). */
-async function showWindow(visible: boolean) {
-  const { ctx, page } = session;
-  if (!ctx || !page) return;
-  try {
-    const cdp = await ctx.newCDPSession(page);
-    const { windowId } = await cdp.send('Browser.getWindowForTarget');
-    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
-    await cdp.send('Browser.setWindowBounds', {
-      windowId, bounds: visible ? { left: 120, top: 80, width: 1100, height: 820 } : { left: -32000, top: -32000 },
-    });
-    if (visible) await page.bringToFront();
-  } catch (err) {
-    console.error('[cezanne] window move failed:', (err as Error).message);
+function dispatch() {
+  while (bridge.waiters.length) {
+    const c = bridge.calls.find((x) => !x.taken);
+    if (!c) return;
+    c.taken = true;
+    bridge.waiters.shift()!(c);
   }
 }
 
-/** Opens (or reuses) the Cezanne page, signed in. */
-async function ensureSession(t: Templates, onStep: (s: OvertimeStep) => void) {
-  const origin = new URL(t.apiBase).origin;
-  const { ctx, page } = session;
-  if (ctx && page && !page.isClosed() && page.url().startsWith(origin) && session.state === 'ready') return;
-
-  onStep('browser');
-  const pw = await loadPlaywright();
-  if (!pw) throw new StepError('browser', 'playwright-core is not installed: run "npm install" in the pjm-aid-webapp folder');
-  if (!session.ctx) {
-    fs.mkdirSync(profileDir(), { recursive: true });
-    const next = await pw.launchPersistentContext(profileDir(), {
-      channel: process.env['PJM_CEZANNE_BROWSER'] || 'msedge', headless: false, viewport: null, locale: 'it-IT',
-      args: ['--window-position=-32000,-32000', '--window-size=1200,850'],
-    });
-    next.on('close', () => {
-      if (session.ctx === next) Object.assign(session, { ctx: null, page: null, state: 'closed', auth: null, apiOkAt: 0 });
-    });
-    next.on('request', (r) => {
-      if (!r.url().includes('/CezanneHR/api/v1/')) return;
-      r.allHeaders().then((h) => { if (h['authorization']) session.auth = h['authorization']; }).catch(() => {});
-    });
-    next.on('response', (r) => {
-      if (r.url().includes('/CezanneHR/api/v1/') && r.status() === 200) session.apiOkAt = Date.now();
-    });
-    session.ctx = next;
-  }
-  session.page = session.ctx.pages()[0] ?? (await session.ctx.newPage());
-  session.state = 'starting';
-  session.apiOkAt = 0;
-  await session.page.goto(t.startUrl, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => {});
-  if (await waitFor(() => session.apiOkAt > 0, 40_000)) {
-    session.state = 'ready';
-    return;
-  }
-  // Not signed in (or the Entra ID session expired): show the window and wait for the user.
-  session.state = 'login';
-  onStep('login');
-  await showWindow(true);
-  const ok = await waitFor(() => session.apiOkAt > 0 || !session.ctx, 5 * 60_000);
-  if (!ok || !session.ctx) {
-    await closeBrowser();
-    throw new StepError('login', 'Cezanne sign-in not completed within 5 minutes');
-  }
-  await showWindow(false);
-  session.state = 'ready';
-}
-
-function sessionCall(t: Templates): CezanneCall {
+function bridgeCall(): CezanneCall {
   return async (method, apiPath, body) => {
-    for (let attempt = 0; ; attempt++) {
-      const page = session.page;
-      if (!page || page.isClosed()) throw new Error('the Cezanne window was closed');
-      const headers: Record<string, string> = {
-        accept: 'application/json, text/plain, */*', 'content-type': 'application/json;charset=UTF-8', ...t.headers,
-        ...(session.auth ? { authorization: session.auth } : {}),
-      };
-      const res = await page.evaluate(async (a: { url: string; method: string; headers: Record<string, string>; body: string | null }) => {
-        const r = await fetch(a.url, { method: a.method, headers: a.headers, body: a.body ?? undefined, credentials: 'include' });
-        return { status: r.status, text: await r.text() };
-      }, { url: t.apiBase + apiPath, method, headers, body: body === undefined ? null : JSON.stringify(body) });
-      if (res.status === 401 && attempt === 0) {
-        // Token expired: reload the page so Cezanne renews it (sign-in window if needed), then retry once.
-        session.state = 'starting';
-        await ensureSession(t, () => {});
-        continue;
-      }
-      if (res.status >= 400) throw new Error(`HTTP ${res.status} on ${apiPath}: ${res.text.slice(0, 300)}`);
-      return res.text ? JSON.parse(res.text) : null;
-    }
+    const res = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const c: PendingCall = { id: ++bridge.seq, method, path: apiPath, body: body === undefined ? null : JSON.stringify(body), taken: false, resolve, reject };
+      c.timer = setTimeout(() => {
+        bridge.calls = bridge.calls.filter((x) => x !== c);
+        reject(new Error(c.taken ? `no answer from the Cezanne tab for ${apiPath}` : 'no Cezanne tab connected (is the tab still open and signed in?)'));
+      }, CALL_TIMEOUT_MS);
+      bridge.calls.push(c);
+      dispatch();
+    });
+    if (res.status === 0) throw new Error(`the Cezanne tab could not send ${apiPath}: ${res.text.slice(0, 200)}`);
+    if (res.status === 401) throw new Error('Cezanne answered 401 (session expired): reload the Cezanne tab, sign in, and retry');
+    if (res.status >= 400) throw new Error(`HTTP ${res.status} on ${apiPath}: ${res.text.slice(0, 300)}`);
+    return res.text ? JSON.parse(res.text) : null;
   };
+}
+
+/** Waits for a Cezanne tab with the extension (the app opens it; the user may have to sign in there). */
+async function waitForExtension(ms: number) {
+  const until = Date.now() + ms;
+  while (!extensionConnected() && Date.now() < until) await sleep(500);
+  if (!extensionConnected()) {
+    throw new StepError('browser', 'no Cezanne tab answered: check that the "PJM aid – Cezanne bridge" extension is installed and the Cezanne tab is signed in');
+  }
 }
 
 // ---------- log, job, routes ----------
@@ -301,7 +210,7 @@ export interface OvertimeEntry extends OvertimeRequest {
   status: 'sent' | 'draft' | 'failed'; step: OvertimeStep | null; error: string | null; instanceGuid: string | null;
 }
 interface OvertimeJob {
-  id: number; kind: 'overtime' | 'connect'; status: 'running' | 'ok' | 'error'; step: OvertimeStep | null;
+  id: number; status: 'running' | 'ok' | 'error'; step: OvertimeStep | null;
   startedAt: string; finishedAt?: string; entry: OvertimeEntry | null; error: string | null;
 }
 
@@ -327,39 +236,16 @@ function appendLog(e: OvertimeEntry) {
 let job: OvertimeJob | null = null;
 let jobSeq = 0;
 
-function runJob(kind: OvertimeJob['kind'], t: Templates, work: (j: OvertimeJob) => Promise<void>): OvertimeJob {
-  clearTimeout(session.idle);
-  const j: OvertimeJob = { id: ++jobSeq, kind, status: 'running', step: null, startedAt: new Date().toISOString(), entry: null, error: null };
-  job = j;
-  void (async () => {
-    try {
-      await ensureSession(t, (s) => { j.step = s; });
-      await work(j);
-      j.status = 'ok';
-    } catch (err) {
-      j.status = 'error';
-      j.error = (err as Error).message;
-      if (err instanceof StepError) j.step = err.step;
-      console.error(`[cezanne] ${kind} failed at ${j.step}:`, j.error);
-    } finally {
-      j.finishedAt = new Date().toISOString();
-      session.idle = setTimeout(() => void closeBrowser(), IDLE_MS);
-    }
-  })();
-  return j;
-}
-
 export function cezanneRouter(db: DatabaseSync): Router {
   const r = Router();
 
-  r.get('/status', async (req, res) => {
+  r.get('/status', (req, res) => {
     const t = loadTemplates();
     const date = typeof req.query['date'] === 'string' && DATE_RE.test(req.query['date']) ? req.query['date'] : null;
     const log = readLog();
     res.json({
-      playwright: (await loadPlaywright()) !== null,
-      templates: t ? { capturedAt: t.capturedAt } : null,
-      browser: session.state,
+      extension: extensionConnected(),
+      templates: t ? { capturedAt: t.capturedAt, startUrl: t.startUrl } : null,
       job,
       entries: (date ? log.filter((e) => e.date === date) : log.slice(-30)).reverse(),
     });
@@ -367,24 +253,11 @@ export function cezanneRouter(db: DatabaseSync): Router {
 
   r.get('/job', (_req, res) => res.json(job));
 
-  r.post('/connect', (_req, res) => {
-    const t = loadTemplates();
-    if (!t) return res.status(409).json({ error: 'data/cezanne/templates.json is missing (see docs/CEZANNE.md)' });
-    if (job?.status === 'running') return res.status(409).json({ error: 'a Cezanne job is already running' });
-    res.json(runJob('connect', t, async () => {}));
-  });
-
-  r.post('/close', async (_req, res) => {
-    if (job?.status === 'running') return res.status(409).json({ error: 'a Cezanne job is running' });
-    await closeBrowser();
-    res.json({ ok: true });
-  });
-
   r.post('/overtime', (req, res) => {
     const b = req.body as { date?: unknown; hours?: unknown; start?: unknown; projectId?: unknown; note?: unknown; draft?: unknown };
     const t = loadTemplates();
     if (!t) return res.status(409).json({ error: 'data/cezanne/templates.json is missing (see docs/CEZANNE.md)' });
-    if (job?.status === 'running') return res.status(409).json({ error: 'a Cezanne job is already running' });
+    if (job?.status === 'running') return res.status(409).json({ error: 'a Cezanne request is already running' });
     const hours = Number(b.hours);
     const start = typeof b.start === 'string' ? b.start : '18:00';
     if (typeof b.date !== 'string' || !DATE_RE.test(b.date)) return res.status(400).json({ error: 'date (YYYY-MM-DD) is required' });
@@ -397,22 +270,84 @@ export function cezanneRouter(db: DatabaseSync): Router {
     if (!project) return res.status(400).json({ error: 'project not found' });
     const note = (typeof b.note === 'string' && b.note.trim() ? b.note.trim() : overtimeNote(project)).slice(0, 500);
     const input: OvertimeRequest = { date: b.date, hours, start, end, note, draft: b.draft === true };
-    res.json(runJob('overtime', t, async (j) => {
-      const entry: OvertimeEntry = {
-        ...input, id: `${input.date}-${Date.now()}`, at: new Date().toISOString(), projectId: project.id, projectName: project.name,
-        status: 'failed', step: null, error: null, instanceGuid: null,
-      };
-      j.entry = entry;
+
+    const entry: OvertimeEntry = {
+      ...input, id: `${input.date}-${Date.now()}`, at: new Date().toISOString(), projectId: project.id, projectName: project.name,
+      status: 'failed', step: null, error: null, instanceGuid: null,
+    };
+    const j: OvertimeJob = { id: ++jobSeq, status: 'running', step: 'browser', startedAt: new Date().toISOString(), entry, error: null };
+    job = j;
+    void (async () => {
+      let used = false;
       try {
-        const out = await fileOvertime(t, input, sessionCall(t), (s) => { j.step = s; });
+        await waitForExtension(3 * 60_000);
+        used = true;
+        const out = await fileOvertime(t, input, bridgeCall(), (s) => { j.step = s; });
         Object.assign(entry, { status: out.status, instanceGuid: out.instanceGuid });
+        j.status = 'ok';
       } catch (err) {
-        Object.assign(entry, { error: (err as Error).message, step: err instanceof StepError ? err.step : j.step });
-        throw err;
+        j.status = 'error';
+        j.error = (err as Error).message;
+        if (err instanceof StepError) j.step = err.step;
+        Object.assign(entry, { error: j.error, step: j.step });
+        console.error(`[cezanne] overtime ${input.date} failed at ${j.step}:`, j.error);
       } finally {
-        appendLog(entry);
+        j.finishedAt = new Date().toISOString();
+        if (used) appendLog(entry);
+        bridge.focusApp = used; // the extension brings the PJM tab back to the front
       }
-    }));
+    })();
+    res.json(j);
+  });
+
+  // ---------- extension endpoints (tools/cezanne-extension/background.js) ----------
+
+  r.post('/ext/poll', (_req, res) => {
+    bridge.seenAt = Date.now();
+    const t = loadTemplates();
+    const payload = (c: PendingCall) => ({
+      id: c.id, method: c.method, body: c.body, url: `${t?.apiBase ?? ''}${c.path}`,
+      headers: { accept: 'application/json, text/plain, */*', 'content-type': 'application/json;charset=UTF-8', ...(t?.headers ?? {}) },
+    });
+    if (bridge.focusApp && job?.status !== 'running') {
+      bridge.focusApp = false;
+      return res.json({ call: null, focusApp: true });
+    }
+    const ready = bridge.calls.find((x) => !x.taken);
+    if (ready) {
+      ready.taken = true;
+      return res.json({ call: payload(ready) });
+    }
+    let done = false;
+    const waiter: Waiter = (c) => {
+      if (done) return;
+      done = true;
+      clearTimeout(hold);
+      bridge.seenAt = Date.now();
+      res.json({ call: c ? payload(c) : null, focusApp: false });
+    };
+    const hold = setTimeout(() => {
+      bridge.waiters = bridge.waiters.filter((w) => w !== waiter);
+      waiter(null);
+    }, POLL_HOLD_MS);
+    res.on('close', () => {
+      if (done) return;
+      done = true;
+      clearTimeout(hold);
+      bridge.waiters = bridge.waiters.filter((w) => w !== waiter);
+    });
+    bridge.waiters.push(waiter);
+  });
+
+  r.post('/ext/result', (req, res) => {
+    bridge.seenAt = Date.now();
+    const b = req.body as { id?: unknown; status?: unknown; text?: unknown };
+    const c = bridge.calls.find((x) => x.id === b.id);
+    if (!c) return res.json({ ok: false });
+    clearTimeout(c.timer);
+    bridge.calls = bridge.calls.filter((x) => x !== c);
+    c.resolve({ status: Number(b.status) || 0, text: typeof b.text === 'string' ? b.text : '' });
+    res.json({ ok: true });
   });
 
   return r;

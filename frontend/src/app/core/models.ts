@@ -348,17 +348,18 @@ export interface MinuteJob {
 export interface MinutesList { rows: MinuteRow[]; meetings: Record<string, DayMeetingRef[]>; job: MinuteJob | null; model: string; effort: string }
 
 /** Cezanne HR overtime ("DDM Lavoro straordinario"), see docs/CEZANNE.md. */
-export type OvertimeStep = 'browser' | 'login' | 'start' | 'viewForTask' | 'retrieve' | 'save' | 'hours' | 'submit';
+export type OvertimeStep = 'browser' | 'start' | 'viewForTask' | 'retrieve' | 'save' | 'hours' | 'submit';
 export interface OvertimeEntry {
   id: string; at: string; date: string; hours: number; start: string; end: string; note: string; draft: boolean;
   projectId: string | null; projectName: string | null;
   status: 'sent' | 'draft' | 'failed'; step: OvertimeStep | null; error: string | null; instanceGuid: string | null;
 }
 export interface CezanneJob {
-  id: number; kind: 'overtime' | 'connect'; status: 'running' | 'ok' | 'error'; step: OvertimeStep | null;
+  id: number; status: 'running' | 'ok' | 'error'; step: OvertimeStep | null;
   startedAt: string; finishedAt?: string; entry: OvertimeEntry | null; error: string | null;
 }
 export interface CezanneStatus {
-  playwright: boolean; templates: { capturedAt: string } | null; browser: 'closed' | 'starting' | 'login' | 'ready';
+  /** A signed-in Cezanne tab with the PJM bridge extension is polling the app. */
+  extension: boolean; templates: { capturedAt: string; startUrl: string } | null;
   job: CezanneJob | null; entries: OvertimeEntry[];
 }

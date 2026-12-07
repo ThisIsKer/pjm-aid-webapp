@@ -469,6 +469,9 @@ button.small { font-size: 12px; padding: 3px 8px; }
 .overtime-dialog .ot-done { margin: 8px 0; display: grid; gap: 4px; }
 .overtime-dialog .wl-actions { align-items: center; }
 .overtime-dialog .spacer { flex: 1; }
+.overtime-dialog .ot-ext { margin: 8px 0; }
+.overtime-dialog .ot-install { margin-top: 6px; }
+.overtime-dialog .ot-install summary { cursor: pointer; }
 
 /* ---------- Secretary page (same frame as the dashboard: KPIs, four panels, a column on the right) ---------- */
 .dash .kpis.six, .sec-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }

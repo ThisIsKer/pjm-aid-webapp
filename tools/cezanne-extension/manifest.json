@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "PJM aid – Cezanne bridge",
+  "version": "1.0.0",
+  "description": "Lets the local PJM aid app file Cezanne HR overtime requests through your own signed-in Cezanne tab.",
+  "host_permissions": ["http://127.0.0.1:4310/*", "http://localhost:4310/*", "http://localhost:4200/*"],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "content_scripts": [
+    {
+      "matches": ["https://w3.cezanneondemand.com/CezanneHR/*"],
+      "js": ["main.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://w3.cezanneondemand.com/CezanneHR/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "browser_specific_settings": { "gecko": { "id": "pjm-cezanne-bridge@local", "strict_min_version": "128.0" } }
+}

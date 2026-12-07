@@ -51,9 +51,14 @@ Option C (in-page), implemented: the calls run as `fetch`es inside the signed-in
   `data/cezanne/templates.json`, changing only the per-request GUIDs, date, note and times. Checks: `result`/`success` on each
   step, exactly one hour row for the day, total hours = requested hours, `actionVerified` on submit. Any failure after *Salva*
   leaves the request in *Bozza* in Cezanne (message says so). Replay of the capture gives byte-identical bodies except the timestamps.
-- **Sign-in**: Microsoft Edge via `playwright-core` (`npm install`), profile `data/cezanne/browser-profile`, window off screen. First
-  use (or Entra session expired): the window comes on screen for the Microsoft sign-in (choose "Stay signed in"), then hides. 401 →
-  page reload and one retry. `PJM_CEZANNE_BROWSER=chrome` to use Chrome instead of Edge.
+- **Sign-in**: none in the app. The calls run in a Cezanne tab of the browser the app is open in (your everyday, signed-in
+  session) through the **PJM aid – Cezanne bridge** extension (`tools/cezanne-extension`, Manifest V3 for Chrome, Edge and Firefox
+  128+; load it unpacked once, the dialog shows how for the detected browser). `main.js` (page world) notes the bearer token the
+  Cezanne app sends, if any, and runs each call with the page's own `fetch`; `bridge.js` long-polls the app through `background.js`
+  (`POST /api/cezanne/ext/poll`, answers to `/ext/result`), so no CORS or local-network prompt is involved. If no tab is connected,
+  *Invia* opens Cezanne in a new tab (named `pjm-cezanne`, reused afterwards) and the job waits up to 3 minutes for it (sign in there
+  if asked). After each request the extension brings the PJM tab back to the front. 401 → one retry after the page renews its token.
+  An earlier version drove a separate Edge window with Playwright; it was dropped (the window could not be brought to the front).
 - **Templates**: if Cezanne changes and a step fails, record one request by hand again (DevTools → HAR) and run
   `node tools/cezanne/build-templates.mjs <capture.har>`; then delete the HAR.
 - **Not handled**: days for which Cezanne computes no hour row (weekend / holiday with no schedule) stop after *Salva* with the

@@ -6,6 +6,12 @@ import { I18n, TPipe } from '../core/i18n';
 import type { CezanneJob, CezanneStatus, Project } from '../core/models';
 
 const START_KEY = 'pjm.otStart';
+const TAB_NAME = 'pjm-cezanne';
+type BrowserKind = 'chrome' | 'edge' | 'firefox' | 'other';
+const browserKind = (): BrowserKind => {
+  const ua = navigator.userAgent;
+  return /Edg\//.test(ua) ? 'edge' : /Firefox\//.test(ua) ? 'firefox' : /Chrome\//.test(ua) ? 'chrome' : 'other';
+};
 const PROJECT_KEY = 'pjm.otProject';
 const HOURS = Array.from({ length: 12 }, (_, i) => i + 1);
 const todayIso = () => new Date().toLocaleDateString('sv-SE');
@@ -41,7 +47,8 @@ const noteFor = (p: Project | undefined) => !p ? '' : p.client
 
 /**
  * "Straordinario": files one Cezanne HR overtime request ("DDM Lavoro straordinario") for a day — date, hours, project
- * (which writes the note). The backend drives a hidden Edge window signed in to Cezanne (see docs/CEZANNE.md).
+ * (which writes the note). The requests run in a Cezanne tab of this same browser (your signed-in session) through the
+ * "PJM aid – Cezanne bridge" extension (tools/cezanne-extension, see docs/CEZANNE.md).
  * After a request is sent the date moves to the next day, so a series of days goes quickly.
  */
 @Component({
@@ -57,8 +64,18 @@ const noteFor = (p: Project | undefined) => !p ? '' : p.client
       </div>
       <div class="dialog-body">
         @if (status(); as st) {
-          @if (!st.playwright) { <div class="error small">{{ 'ot.noPlaywright' | t }}</div> }
           @if (!st.templates) { <div class="error small">{{ 'ot.noTemplates' | t }}</div> }
+          @if (st.extension) {
+            <div class="small ot-ext"><span class="badge green">{{ 'ot.extOn' | t }}</span></div>
+          } @else {
+            <div class="note small">
+              {{ 'ot.extOff' | t }}
+              <details class="ot-install">
+                <summary>{{ 'ot.install' | t: { b: browserName } }}</summary>
+                <div>{{ ('ot.install.' + browser) | t }}</div>
+              </details>
+            </div>
+          }
         }
         <div class="ot-form">
           <label>{{ 'ot.date' | t }}</label>
@@ -100,8 +117,6 @@ const noteFor = (p: Project | undefined) => !p ? '' : p.client
             <div class="note small">{{ ('ot.step.' + (j.step ?? 'browser')) | t }}</div>
           } @else if (j.status === 'error') {
             <div class="error small">{{ 'ot.failed' | t: { s: (('ot.step.' + (j.step ?? 'browser')) | t) } }} {{ j.error }}</div>
-          } @else if (j.kind === 'connect') {
-            <div class="note small">{{ 'ot.connected' | t }}</div>
           }
         }
         @if (error()) { <div class="error small">{{ error() }}</div> }
@@ -121,7 +136,7 @@ const noteFor = (p: Project | undefined) => !p ? '' : p.client
         }
       </div>
       <div class="dialog-actions wl-actions">
-        <button class="small" (click)="connect()" [disabled]="busy() || !ready()" [title]="'ot.connectHelp' | t">{{ 'ot.connect' | t }}</button>
+        <button class="small" (click)="openCezanne()" [disabled]="!status()?.templates" [title]="'ot.openHelp' | t">{{ 'ot.open' | t }}</button>
         <span class="spacer"></span>
         <button (click)="close()">{{ 'common.closeCap' | t }}</button>
         <button class="primary" (click)="submit()" [disabled]="busy() || !ready() || !projectId() || !end() || !noteText().trim()">
@@ -150,6 +165,9 @@ export class OvertimeDialog {
   protected readonly job = signal<CezanneJob | null>(null);
   protected readonly error = signal<string | null>(null);
   private poll: ReturnType<typeof setTimeout> | undefined;
+  private watch: ReturnType<typeof setInterval> | undefined;
+  protected readonly browser = browserKind();
+  protected readonly browserName = { chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox', other: 'browser' }[this.browser];
 
   protected readonly projectList = computed(() => [...(this.projects.value() ?? [])]
     .filter((p) => p.active)
@@ -158,7 +176,7 @@ export class OvertimeDialog {
   protected readonly end = computed(() => endTime(this.start(), this.hours()));
   protected readonly weekend = computed(() => [0, 6].includes(new Date(`${this.date()}T12:00:00`).getDay()));
   protected readonly busy = computed(() => this.job()?.status === 'running');
-  protected readonly ready = computed(() => !!this.status()?.playwright && !!this.status()?.templates);
+  protected readonly ready = computed(() => !!this.status()?.templates);
   protected readonly dayEntries = computed(() => (this.status()?.entries ?? []).filter((e) => e.date === this.date()));
 
   open() {
@@ -166,11 +184,23 @@ export class OvertimeDialog {
     this.error.set(null);
     this.dlg().nativeElement.showModal();
     void this.refresh(true);
+    clearInterval(this.watch);
+    this.watch = setInterval(() => { if (!this.busy()) void this.refresh(false); }, 5000);
   }
 
   close() {
     clearTimeout(this.poll);
+    clearInterval(this.watch);
     this.dlg().nativeElement.close();
+  }
+
+  /**
+   * Opens Cezanne in a new tab of this same browser (your signed-in session), or reuses the tab opened before.
+   * The PJM bridge extension in that tab runs the requests.
+   */
+  protected openCezanne() {
+    const url = this.status()?.templates?.startUrl;
+    if (url) window.open(url, TAB_NAME);
   }
 
   protected endOf(h: number) {
@@ -198,13 +228,11 @@ export class OvertimeDialog {
     this.note.set(null);
   }
 
-  protected async connect() {
-    await this.startJob(() => this.api.cezanneConnect());
-  }
-
   protected async submit() {
     const end = this.end();
     if (!end || !this.projectId()) return;
+    // No Cezanne tab connected: open it now, while the click still allows a new tab.
+    if (!this.status()?.extension) this.openCezanne();
     await this.startJob(() => this.api.fileOvertime({
       date: this.date(), hours: this.hours(), start: this.start(), projectId: this.projectId(), note: this.noteText().trim(), draft: this.draft(),
     }));
@@ -228,7 +256,7 @@ export class OvertimeDialog {
         const j = await this.api.cezanneJob();
         this.job.set(j);
         if (j?.status === 'running') return this.follow();
-        if (j?.kind === 'overtime' && j.status === 'ok' && j.entry?.status === 'sent' && j.entry.date === this.date()) {
+        if (j?.status === 'ok' && j.entry?.status === 'sent' && j.entry.date === this.date()) {
           await this.refresh(false);
           this.move(1);
         } else {

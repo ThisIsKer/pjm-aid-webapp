@@ -13,7 +13,6 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "express": "^5.1.0",
-    "playwright-core": "^1.55.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
