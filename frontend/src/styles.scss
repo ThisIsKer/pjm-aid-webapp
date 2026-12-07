@@ -473,6 +473,32 @@ button.small { font-size: 12px; padding: 3px 8px; }
 .overtime-dialog .ot-install { margin-top: 6px; }
 .overtime-dialog .ot-install summary { cursor: pointer; }
 
+/* ---------- Straordinari calendar ---------- */
+.otc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.otc-nav { display: flex; align-items: center; gap: 8px; }
+.otc-nav strong { min-width: 150px; text-align: center; text-transform: capitalize; }
+.otc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.otc-wd { text-align: center; text-transform: capitalize; padding: 2px 0; }
+.otc-day { min-height: 78px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 6px; text-align: left;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.otc-day:hover { border-color: var(--accent); }
+.otc-day.empty { border: 0; background: transparent; cursor: default; }
+.otc-day.weekend { background: var(--surface-2); }
+.otc-day.today .otc-num { background: var(--accent); color: var(--accent-text); border-radius: 10px; padding: 0 6px; }
+.otc-day.sel { outline: 2px solid var(--accent); }
+.otc-num { font-weight: 600; font-size: 12px; }
+.otc-h { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 10px; background: var(--surface-2); color: var(--text); }
+.otc-h.st-A { background: var(--green-bg); color: var(--green); }
+.otc-h.st-AP { background: var(--amber-bg); color: var(--amber-text); }
+.otc-h.st-D, .otc-h.st-DEC, .otc-h.st-REJ { background: var(--red-bg); color: var(--red); }
+.otc-h.st-local { background: transparent; border: 1px dashed var(--muted); color: var(--muted); }
+.otc-other { color: var(--muted); font-size: 11px; }
+.otc-fail { color: var(--red); font-weight: 700; }
+.otc-legend { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+.otc-detail { margin-top: 16px; }
+.otc-ev { padding: 8px 0; border-top: 1px solid var(--border); display: grid; gap: 4px; }
+.otc-hist { margin: 4px 0 0; padding-left: 18px; }
+
 /* ---------- Secretary page (same frame as the dashboard: KPIs, four panels, a column on the right) ---------- */
 .dash .kpis.six, .sec-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .dash .kpis.six, .sec-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

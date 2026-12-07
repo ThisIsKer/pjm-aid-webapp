@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, inject, output, signal, viewChild } from '@angular/core';
 import { httpResource } from '@angular/common/http';
 import { Api } from '../core/api';
 import { I18n, TPipe } from '../core/i18n';
@@ -151,6 +151,8 @@ export class OvertimeDialog {
   protected readonly i18n = inject(I18n);
   private readonly dlg = viewChild.required<ElementRef<HTMLDialogElement>>('dlg');
   private readonly projects = httpResource<Project[]>(() => '/api/projects');
+  /** Emitted after each request filed (sent or draft): the Straordinari calendar reloads. */
+  readonly filed = output<void>();
 
   protected readonly hourOptions = HOURS;
   protected readonly today = signal(todayIso());
@@ -179,8 +181,10 @@ export class OvertimeDialog {
   protected readonly ready = computed(() => !!this.status()?.templates);
   protected readonly dayEntries = computed(() => (this.status()?.entries ?? []).filter((e) => e.date === this.date()));
 
-  open() {
+  /** Opens on `date` (YYYY-MM-DD), or on the last day shown. */
+  open(date?: string) {
     this.today.set(todayIso());
+    if (date) this.date.set(date);
     this.error.set(null);
     this.dlg().nativeElement.showModal();
     void this.refresh(true);
@@ -256,6 +260,7 @@ export class OvertimeDialog {
         const j = await this.api.cezanneJob();
         this.job.set(j);
         if (j?.status === 'running') return this.follow();
+        if (j?.status === 'ok') this.filed.emit();
         if (j?.status === 'ok' && j.entry?.status === 'sent' && j.entry.date === this.date()) {
           await this.refresh(false);
           this.move(1);

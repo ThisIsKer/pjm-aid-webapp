@@ -363,3 +363,15 @@ export interface CezanneStatus {
   extension: boolean; templates: { capturedAt: string; startUrl: string } | null;
   job: CezanneJob | null; entries: OvertimeEntry[];
 }
+export interface CezanneEvent {
+  guid: string; from: string; to: string; type: string; overtime: boolean;
+  status: string; statusText: string; hours: number | null; comment: string; reason: string | null;
+  approver: string | null; submitted: string | null; replied: string | null; commences: string | null; finishes: string | null;
+  workflowId: string | null; inWorkflow: boolean; hidden: boolean;
+  history: { at: string; status: string; by: string | null; active: boolean }[];
+}
+/** Straordinari calendar: cached Cezanne requests touching the month + the app's own filing log. */
+export interface OvertimeMonth {
+  month: string; fetchedAt: string | null; extension: boolean; listAvailable: boolean; pageUrl: string | null;
+  events: CezanneEvent[]; log: OvertimeEntry[];
+}

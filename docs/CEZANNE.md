@@ -59,8 +59,18 @@ Option C (in-page), implemented: the calls run as `fetch`es inside the signed-in
   *Invia* opens Cezanne in a new tab (named `pjm-cezanne`, reused afterwards) and the job waits up to 3 minutes for it (sign in there
   if asked). After each request the extension brings the PJM tab back to the front. 401 → one retry after the page renews its token.
   An earlier version drove a separate Edge window with Playwright; it was dropped (the window could not be brought to the front).
+- **Straordinari calendar** (menu → *Straordinari*): month grid with the hours of each day, coloured by status (approved /
+  pending / draft), other absences (Ferie, Ex Festività…) as labels. Empty day → the overtime dialog on that day; day with a
+  request → detail (status, reason, note, approver, submitted / answered, status history, start–end times when filed from the
+  app). Source: the *Assenze* list view — `POST view/retrieve` `{ viewGuid: <list view>, customProperties: { EntityGuid: <person> },
+  viewMode: 1, vllMode: "DEFAULT", retrieveGrants: true }`, ~1 MB with every absence request of the person (table
+  `PERSONABSENCEEVENTS`: dates, `ABSENCEPLANTYPENAME`/`GUID`, `ABSENCESTATUSCODE` A / AP / R / DEL, `TOTALWORKINGHOURS`, `COMMENT`,
+  `APPROVERNAME`, `WORKFLOWID` = the workflow instance of the request; `PERSONABSENCEEVENTSTATUSES`: the status history). Read through
+  the Cezanne tab (*Aggiorna da Cezanne*, and automatically after each request filed) and cached in `data/cezanne/events.json`, so
+  the calendar shows the last data even with no tab open. Hidden / deleted (DEL) requests do not count as "the day has a request".
 - **Templates**: if Cezanne changes and a step fails, record one request by hand again (DevTools → HAR) and run
-  `node tools/cezanne/build-templates.mjs <capture.har>`; then delete the HAR.
+  `node tools/cezanne/build-templates.mjs <capture.har>`; then delete the HAR. The same script takes a HAR of the *Assenze* page
+  for the calendar (`list`); several HARs can be given at once and are merged into the existing templates.json.
 - **Not handled**: days for which Cezanne computes no hour row (weekend / holiday with no schedule) stop after *Salva* with the
   request in *Bozza*; *Straordinario notturno* or other reasons would need a capture with that reason.
 

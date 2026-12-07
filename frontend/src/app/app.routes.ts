@@ -9,6 +9,7 @@ export const routes: Routes = [
   { path: 'todo', title: 'To-do · PJM aid', loadComponent: () => import('./pages/todo/todo').then((m) => m.TodoPage) },
   { path: 'secretary', title: 'Secretary · PJM aid', loadComponent: () => import('./pages/secretary/secretary').then((m) => m.SecretaryPage) },
   { path: 'minutes', title: 'Meeting minutes · PJM aid', loadComponent: () => import('./pages/minutes/minutes').then((m) => m.MinutesPage) },
+  { path: 'overtime', title: 'Overtime · PJM aid', loadComponent: () => import('./pages/overtime/overtime').then((m) => m.OvertimePage) },
   { path: 'docs', title: 'Documentation · PJM aid', loadComponent: () => import('./pages/docs/docs').then((m) => m.DocsPage) },
   { path: 'settings', title: 'Settings · PJM aid', loadComponent: () => import('./pages/settings/settings').then((m) => m.SettingsPage) },
   { path: '**', redirectTo: 'dashboard' },

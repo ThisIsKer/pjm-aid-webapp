@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob, VoiceLabelPatch, CezanneStatus, CezanneJob } from './models';
+import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob, VoiceLabelPatch, CezanneStatus, CezanneJob, OvertimeMonth } from './models';
 
 /** Write operations. Reads use httpResource() directly in the pages. */
 @Injectable({ providedIn: 'root' })
@@ -197,5 +197,15 @@ export class Api {
   /** Files one overtime request (draft = leave it in "Bozza"). */
   fileOvertime(body: { date: string; hours: number; start: string; projectId: string; note: string; draft: boolean }) {
     return firstValueFrom(this.http.post<CezanneJob>('/api/cezanne/overtime', body));
+  }
+
+  /** Straordinari calendar data for a month (YYYY-MM), from the cached Cezanne list. */
+  overtimeMonth(month: string) {
+    return firstValueFrom(this.http.get<OvertimeMonth>(`/api/cezanne/month?month=${month}`));
+  }
+
+  /** Re-reads the Cezanne absence list through the connected Cezanne tab. */
+  refreshCezanne() {
+    return firstValueFrom(this.http.post<{ fetchedAt: string; count: number }>('/api/cezanne/refresh', {}));
   }
 }

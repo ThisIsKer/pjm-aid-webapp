@@ -44,6 +44,7 @@ export class App {
     { path: '/minutes', label: 'nav.minutes' },
     { path: '/mail', label: 'nav.mail' },
     { path: '/todo', label: 'nav.todo' },
+    { path: '/overtime', label: 'nav.overtime' },
     { path: '/docs', label: 'nav.docs' },
   ];
 

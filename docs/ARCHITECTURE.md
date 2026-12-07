@@ -376,7 +376,9 @@ the app: the calls run in a signed-in Cezanne tab of the user's own browser thro
 extension (`tools/cezanne-extension`, loaded unpacked in Chrome / Edge / Firefox), which long-polls
 `/api/cezanne/ext/poll` and runs each call as a `fetch` of the Cezanne page; the dialog opens that tab when none is
 connected. The app stores no password or token. Filed requests are logged in `data/cezanne/log.json`. One job at a
-time, kept in memory.
+time, kept in memory. The **Straordinari** page (`/overtime`) shows the requests in a month calendar (hours per day, status
+colour, other absences); empty day → the overtime dialog, day with a request → its detail. Its data is the Cezanne
+"Assenze" list read through the same tab (`view/retrieve`, template `list`) and cached in `data/cezanne/events.json`.
 
 ## 6. Database schema (v15)
 
@@ -476,6 +478,8 @@ Full example: `docs/examples/snapshot.example.json`.
 | POST | `/secretary/run` · GET `/secretary/jobs/current` | `{ mode: ingest \| recap, lang }` — run the pjm-secretary skill headless (409 if one is running) · running or last run |
 | GET | `/cezanne/status?date=` · `/cezanne/job` | bridge extension connected, templates (start URL), running or last job, filed requests (of the day) · running or last job |
 | POST | `/cezanne/overtime` | `{ date, hours, start, projectId, note?, draft? }` → files one overtime request through the Cezanne tab (job; 409 if one is running) |
+| GET | `/cezanne/month?month=YYYY-MM` | Straordinari calendar: cached Cezanne requests touching the month, the app's filing log, `fetchedAt`, tab connected, list template available |
+| POST | `/cezanne/refresh` | re-reads the Cezanne absence list through the tab → `data/cezanne/events.json` (409 if no tab is connected) |
 | POST | `/cezanne/ext/poll` · `/cezanne/ext/result` | bridge extension only: long-poll (25 s) for the next Cezanne call `{ call: { id, url, method, headers, body } \| null, focusApp }` · `{ id, status, text }` |
 
 ## 9. Claude integration

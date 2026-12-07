@@ -21,6 +21,8 @@ type J = any; // Cezanne DataSets are large, loosely typed JSON
 export interface Templates {
   capturedAt: string; startUrl: string; apiBase: string; headers: Record<string, string>;
   start: J; retrieve: J; update0: J; update1: J; action: J;
+  /** The "Assenze" list view (view/retrieve of all the person's absence requests), from a second capture. */
+  list?: { capturedAt: string; body: J; pageUrl: string | null };
 }
 export interface OvertimeRequest { date: string; hours: number; start: string; end: string; note: string; draft: boolean }
 export type CezanneCall = (method: 'GET' | 'POST', apiPath: string, body?: unknown) => Promise<J>;
@@ -37,6 +39,7 @@ export class StepError extends Error {
 const dir = () => path.join(config.dataDir, 'cezanne');
 const templatesFile = () => path.join(dir(), 'templates.json');
 const logFile = () => path.join(dir(), 'log.json');
+const eventsFile = () => path.join(dir(), 'events.json');
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -203,6 +206,91 @@ async function waitForExtension(ms: number) {
   }
 }
 
+// ---------- absence list (Straordinari calendar) ----------
+
+export interface CezanneEvent {
+  guid: string; from: string; to: string; type: string; overtime: boolean;
+  status: string; statusText: string; hours: number | null; comment: string; reason: string | null;
+  approver: string | null; submitted: string | null; replied: string | null; commences: string | null; finishes: string | null;
+  workflowId: string | null; inWorkflow: boolean; hidden: boolean;
+  history: { at: string; status: string; by: string | null; active: boolean }[];
+}
+interface EventsCache { fetchedAt: string; events: CezanneEvent[] }
+
+/** Reads the person's absence requests out of the list view's DataSets (rows are [values] in column order). */
+export function parseEvents(resp: J, overtimePlanType: string | null): CezanneEvent[] {
+  const tables: J[] = [];
+  const walk = (o: J) => {
+    if (Array.isArray(o)) o.forEach(walk);
+    else if (o && typeof o === 'object') {
+      if (o._cz_serialized === 'data-set-table') tables.push(o);
+      else Object.values(o).forEach(walk);
+    }
+  };
+  walk(resp?.outParameters);
+  const rowsOf = (t: J): Record<string, J>[] => {
+    const cols = (t.columns as J[]).map((c) => c.name as string);
+    return ((t.rows ?? []) as J[]).map((r) => Object.fromEntries(cols.map((c, i) => [c, (r[0] as J[])[i]])));
+  };
+  const evTable = tables.find((t) => t.name === 'PERSONABSENCEEVENTS' && (t.columns as J[]).some((c) => c.name === 'ABSENCEPLANTYPENAME'));
+  if (!evTable) throw new Error('the Cezanne answer has no absence requests table');
+  const stTable = tables.find((t) => t.name === 'PERSONABSENCEEVENTSTATUSES');
+  const history = new Map<string, CezanneEvent['history']>();
+  for (const r of stTable ? rowsOf(stTable) : []) {
+    const list = history.get(r['PERSONABSENCEEVENTGUID']) ?? [];
+    list.push({ at: String(r['STATUSDATE'] ?? ''), status: String(r['STATUSCODEDESC'] ?? r['STATUSCODE'] ?? ''), by: r['STATUSFORMATTEDNAME'] ?? null, active: !!r['ACTIVE'] });
+    history.set(r['PERSONABSENCEEVENTGUID'], list);
+  }
+  const day = (v: J) => (typeof v === 'string' ? v.slice(0, 10) : '');
+  const str = (v: J) => (v === null || v === undefined || v === '' ? null : String(v));
+  return rowsOf(evTable).map((r) => ({
+    guid: String(r['PERSONABSENCEEVENTGUID']),
+    from: day(r['EFFECTIVEFROM']), to: day(r['EFFECTIVETO']) || day(r['EFFECTIVEFROM']),
+    type: String(r['ABSENCEPLANTYPENAME'] ?? ''),
+    overtime: overtimePlanType ? r['ABSENCEPLANTYPEGUID'] === overtimePlanType : /straordinari/i.test(String(r['ABSENCEPLANTYPENAME'] ?? '')),
+    status: String(r['ABSENCESTATUSCODE'] ?? ''), statusText: String(r['ABSENCESTATUSCODEDESCRIPTION'] ?? ''),
+    hours: typeof r['TOTALWORKINGHOURS'] === 'number' ? r['TOTALWORKINGHOURS'] : null,
+    comment: String(r['COMMENT'] ?? ''), reason: str(r['ABSENCEREASONCODEDESCRIPTION']),
+    approver: str(r['APPROVERNAME'] ?? r['APPROVERPERSONFORMATTEDNAME']),
+    submitted: str(r['SUBMITTEDDATE']), replied: str(r['REPLYDATE']),
+    commences: str(r['COMMENCESCODEDESCRIPTION']), finishes: str(r['FINISHESCODEDESCRIPTION']),
+    workflowId: str(r['WORKFLOWID']), inWorkflow: !!r['ISINWORKFLOW'], hidden: !!r['REQUESTISHIDDEN'],
+    history: mergeHistory(history.get(r['PERSONABSENCEEVENTGUID']) ?? []),
+  }));
+}
+
+/** Chronological; the same status at the same moment for several people (approval sent to a group) becomes one line. */
+function mergeHistory(list: CezanneEvent['history']): CezanneEvent['history'] {
+  const out: CezanneEvent['history'] = [];
+  for (const h of [...list].sort((a, b) => a.at.localeCompare(b.at))) {
+    const prev = out[out.length - 1];
+    if (prev && prev.at === h.at && prev.status === h.status) prev.by = [prev.by, h.by].filter(Boolean).join(', ');
+    else out.push({ ...h });
+  }
+  return out;
+}
+
+function readEvents(): EventsCache | null {
+  try {
+    return JSON.parse(fs.readFileSync(eventsFile(), 'utf8')) as EventsCache;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the absence list through the Cezanne tab and caches it in data/cezanne/events.json. */
+async function refreshEvents(t: Templates): Promise<EventsCache> {
+  if (!t.list) throw new Error('the absence list is not in data/cezanne/templates.json: record the "Assenze" page (see docs/CEZANNE.md)');
+  if (!extensionConnected()) throw new Error('no Cezanne tab connected');
+  const planType = typeof t.retrieve?.customProperties?.PROCESS_AbsencePlanTypeGuid === 'string' ? t.retrieve.customProperties.PROCESS_AbsencePlanTypeGuid : null;
+  const resp = await bridgeCall()('POST', '/view/retrieve', t.list.body);
+  if (resp?.success === false) throw new Error(messages(resp) || 'Cezanne did not return the absence list');
+  const cache: EventsCache = { fetchedAt: new Date().toISOString(), events: parseEvents(resp, planType) };
+  fs.mkdirSync(dir(), { recursive: true });
+  fs.writeFileSync(eventsFile(), JSON.stringify(cache, null, 2));
+  return cache;
+}
+
 // ---------- log, job, routes ----------
 
 export interface OvertimeEntry extends OvertimeRequest {
@@ -253,6 +341,36 @@ export function cezanneRouter(db: DatabaseSync): Router {
 
   r.get('/job', (_req, res) => res.json(job));
 
+  /** Straordinari calendar: the cached Cezanne requests touching the month, plus the app's own log (times, failures). */
+  r.get('/month', (req, res) => {
+    const month = typeof req.query['month'] === 'string' && /^\d{4}-\d{2}$/.test(req.query['month']) ? req.query['month'] : new Date().toISOString().slice(0, 7);
+    const first = `${month}-01`;
+    const last = `${month}-31`;
+    const t = loadTemplates();
+    const cache = readEvents();
+    res.json({
+      month,
+      fetchedAt: cache?.fetchedAt ?? null,
+      extension: extensionConnected(),
+      listAvailable: !!t?.list,
+      pageUrl: t?.list?.pageUrl ?? t?.startUrl ?? null,
+      events: (cache?.events ?? []).filter((e) => e.from <= last && e.to >= first),
+      log: readLog().filter((e) => e.date >= first && e.date <= last),
+    });
+  });
+
+  r.post('/refresh', async (_req, res) => {
+    const t = loadTemplates();
+    if (!t) return res.status(409).json({ error: 'data/cezanne/templates.json is missing (see docs/CEZANNE.md)' });
+    if (!extensionConnected()) return res.status(409).json({ error: 'no Cezanne tab connected' });
+    try {
+      const cache = await refreshEvents(t);
+      res.json({ fetchedAt: cache.fetchedAt, count: cache.events.length });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
   r.post('/overtime', (req, res) => {
     const b = req.body as { date?: unknown; hours?: unknown; start?: unknown; projectId?: unknown; note?: unknown; draft?: unknown };
     const t = loadTemplates();
@@ -284,6 +402,8 @@ export function cezanneRouter(db: DatabaseSync): Router {
         used = true;
         const out = await fileOvertime(t, input, bridgeCall(), (s) => { j.step = s; });
         Object.assign(entry, { status: out.status, instanceGuid: out.instanceGuid });
+        // refresh the Straordinari calendar before reporting "ok", so the UI reloads it already up to date
+        if (t.list) await refreshEvents(t).catch((err) => console.error('[cezanne] list refresh failed:', (err as Error).message));
         j.status = 'ok';
       } catch (err) {
         j.status = 'error';
