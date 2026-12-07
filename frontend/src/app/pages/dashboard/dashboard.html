@@ -34,6 +34,7 @@
             <div class="head-right">
               <span class="small muted">{{ 'today.load' | t: { a: p.activityHours, m: p.meetingHours, c: p.capacityHours } }}</span>
               <button class="small" (click)="worklog.open('day')" [title]="'wl.title' | t">{{ 'wl.button' | t }}</button>
+              <button class="small" (click)="overtime.open()" [title]="'ot.title' | t">{{ 'ot.button' | t }}</button>
               <ng-container *ngTemplateOutlet="viewToggle" />
             </div>
           </div>
@@ -85,6 +86,7 @@
           <h2>{{ 'week.title' | t }}</h2>
           <div class="head-right">
             <button class="small" (click)="worklog.open('week')" [title]="'wl.title' | t">{{ 'wl.buttonWeek' | t }}</button>
+            <button class="small" (click)="overtime.open()" [title]="'ot.title' | t">{{ 'ot.button' | t }}</button>
             <ng-container *ngTemplateOutlet="viewToggle" />
           </div>
         </div>
@@ -327,4 +329,5 @@
 </div>
 <app-todo-panel />
 <app-worklog-dialog #worklog (logged)="reload()" />
+<app-overtime-dialog #overtime />
 </div>

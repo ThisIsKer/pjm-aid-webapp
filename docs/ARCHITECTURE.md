@@ -366,6 +366,17 @@ with only `calendar`, no `complete`); the backend imports just its calendar sect
 hash and time in `app_settings` (`calendar.lastHash`, `calendar.lastSyncAt`) and **never writes `sync_runs`**, so the
 mail window, "last sync" and the daily auto-sync are unaffected. Jobs are kept in memory.
 
+### Cezanne overtime (dashboard → "Straordinario")
+
+`backend/src/cezanne.ts` files one Cezanne HR "DDM Lavoro straordinario" request per day (date with ‹ ›, hours 1–12 from a
+start time — default 18:00 —, project → note `Lavoro straordinario sul cliente <client>, progetto "<name>"`, optional
+"leave as draft"). It replays the 6 calls of the Cezanne UI from `data/cezanne/templates.json` (built by
+`tools/cezanne/build-templates.mjs` from a HAR of one request done by hand; details in `docs/CEZANNE.md`). Sign-in: a
+Microsoft Edge window driven by `playwright-core` with its own profile (`data/cezanne/browser-profile`), kept off screen;
+it comes on screen only when Entra ID asks for a sign-in, and closes after 15 idle minutes. The API calls are `fetch`es
+run by the Cezanne page itself, so the app stores no password or token. Filed requests are logged in
+`data/cezanne/log.json`. One job at a time, kept in memory.
+
 ## 6. Database schema (v15)
 
 `projects` · `project_groups` · `project_files` · `todo_lists` · `todo_tasks` · `jira_epics` · `deadlines` (+ view `v_deadlines` resolving each phase's project through its epic) ·
@@ -462,6 +473,8 @@ Full example: `docs/examples/snapshot.example.json`.
 | POST | `/calendar-sync/run` | runs pjm-calendar for the week (202; 409 if one or a full sync is running) |
 | GET/DELETE | `/voice/transcripts?date=` · `/voice/transcripts/:date/:index?time=` | a day's lines / delete one line |
 | POST | `/secretary/run` · GET `/secretary/jobs/current` | `{ mode: ingest \| recap, lang }` — run the pjm-secretary skill headless (409 if one is running) · running or last run |
+| GET | `/cezanne/status?date=` · `/cezanne/job` | playwright / templates available, Edge window state, running or last job, filed requests (of the day) · running or last job |
+| POST | `/cezanne/overtime` · `/cezanne/connect` · `/cezanne/close` | `{ date, hours, start, projectId, note?, draft? }` → files one overtime request (job; 409 if one is running) · open Cezanne / sign in · close the Edge window |
 
 ## 9. Claude integration
 

@@ -458,6 +458,18 @@ button.ok-btn:hover { border-color: var(--green); color: var(--green); }
 button.small { font-size: 12px; padding: 3px 8px; }
 .worklog-dialog .wl-via { margin: 6px 0; }
 
+/* ---------- Cezanne overtime ---------- */
+.overtime-dialog { width: 620px; }
+.overtime-dialog .ot-form { display: grid; grid-template-columns: 110px 1fr; gap: 10px 12px; align-items: center; margin: 12px 0; }
+.overtime-dialog .ot-form > label { font-weight: 600; font-size: 13px; }
+.overtime-dialog .ot-date, .overtime-dialog .ot-hours { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.overtime-dialog .ot-date strong { min-width: 210px; text-align: center; text-transform: capitalize; }
+.overtime-dialog .ot-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.overtime-dialog .ot-check { display: flex; align-items: center; gap: 6px; font-weight: normal; }
+.overtime-dialog .ot-done { margin: 8px 0; display: grid; gap: 4px; }
+.overtime-dialog .wl-actions { align-items: center; }
+.overtime-dialog .spacer { flex: 1; }
+
 /* ---------- Secretary page (same frame as the dashboard: KPIs, four panels, a column on the right) ---------- */
 .dash .kpis.six, .sec-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 1100px) { .dash .kpis.six, .sec-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

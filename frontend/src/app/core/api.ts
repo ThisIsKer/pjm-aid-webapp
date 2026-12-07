@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob, VoiceLabelPatch } from './models';
+import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob, VoiceLabelPatch, CezanneStatus, CezanneJob } from './models';
 
 /** Write operations. Reads use httpResource() directly in the pages. */
 @Injectable({ providedIn: 'root' })
@@ -183,5 +183,24 @@ export class Api {
     return firstValueFrom(
       this.http.post<{ imported: boolean; reason?: string; warnings?: string[] }>(`/api/sync/import?force=${force}`, {}),
     );
+  }
+
+  /** Cezanne overtime: browser state, running job and the requests already filed (for one day). */
+  cezanneStatus(date?: string) {
+    return firstValueFrom(this.http.get<CezanneStatus>(`/api/cezanne/status${date ? `?date=${date}` : ''}`));
+  }
+
+  cezanneJob() {
+    return firstValueFrom(this.http.get<CezanneJob | null>('/api/cezanne/job'));
+  }
+
+  /** Opens the Cezanne window and signs in (sign-in window on screen if needed). */
+  cezanneConnect() {
+    return firstValueFrom(this.http.post<CezanneJob>('/api/cezanne/connect', {}));
+  }
+
+  /** Files one overtime request (draft = leave it in "Bozza"). */
+  fileOvertime(body: { date: string; hours: number; start: string; projectId: string; note: string; draft: boolean }) {
+    return firstValueFrom(this.http.post<CezanneJob>('/api/cezanne/overtime', body));
   }
 }
