@@ -375,3 +375,11 @@ export interface OvertimeMonth {
   month: string; fetchedAt: string | null; extension: boolean; listAvailable: boolean; pageUrl: string | null;
   events: CezanneEvent[]; log: OvertimeEntry[];
 }
+
+/** A UAT or go-live (Live) phase of a project, for the UAT / go-live calendar. */
+export interface UatGoLivePeriod {
+  id: string; projectId: string; projectName: string | null; epicKey: string | null; epicSummary: string | null; title: string;
+  phase: 'UAT' | 'Live'; startDate: string | null; dueDate: string | null; state: 'open' | 'done' | string;
+  status: string | null; assignee: string | null; url: string | null; flags: string[];
+}
+export interface UatGoLiveData { today: string; periods: UatGoLivePeriod[] }

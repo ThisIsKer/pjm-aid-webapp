@@ -40,6 +40,7 @@ export class App {
   protected readonly nav = [
     { path: '/dashboard', label: 'nav.dashboard' },
     { path: '/projects', label: 'nav.projects' },
+    { path: '/uat-golive', label: 'nav.uatGolive' },
     { path: '/secretary', label: 'nav.secretary' },
     { path: '/minutes', label: 'nav.minutes' },
     { path: '/mail', label: 'nav.mail' },

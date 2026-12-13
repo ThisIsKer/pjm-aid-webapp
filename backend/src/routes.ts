@@ -7,7 +7,7 @@ import { autoTodosEnabled, deleteAutoTodos, generateAutoTodos, loadAutoTodoRules
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { agentStatus, currentOrLastJob, recentJobs, startSync, type SyncMode, autoSync } from './agent.ts';
 import { config } from './config.ts';
-import { addDays, isoToday } from './flags.ts';
+import { addDays, canonicalPhase, isoToday } from './flags.ts';
 import { ACTIVE_MAIL, getProjectRow, loadDeadlines, loadProjects, docRef } from './projects.ts';
 import { applyDocTemplate } from './seed.ts';
 import { dayPlan, weekPlan } from './today.ts';
@@ -101,6 +101,22 @@ export function apiRouter(db: DatabaseSync, sharepoint?: { rescan: () => void })
   r.get('/today', (req, res) => {
     const date = typeof req.query['date'] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query['date']) ? req.query['date'] : undefined;
     res.json(dayPlan(db, date));
+  });
+
+  // ---------- UAT / go-live calendar ----------
+  /** UAT and Live phases of the active projects (Jira + manual), with the dates to draw them on the timeline. */
+  r.get('/uat-golive', (_req, res) => {
+    const rows = loadDeadlines(db, 'd.eff_project_id IS NOT NULL AND p.active = 1');
+    const periods = rows.flatMap((d) => {
+      const phase = canonicalPhase(String(d.phaseName ?? d.title ?? ''), d['epicSummary'] as string | null);
+      if (phase !== 'UAT' && phase !== 'Live') return [];
+      return [{
+        id: d.id, projectId: d.effProjectId, projectName: d['projectName'] ?? null, epicKey: d.epicKey,
+        epicSummary: d['epicSummary'] ?? null, title: d.title, phase, startDate: d.startDate ?? null, dueDate: d.dueDate ?? null,
+        state: d.state, status: d['statusName'] ?? null, assignee: d['assignee'] ?? null, url: d['url'] ?? null, flags: d.flags,
+      }];
+    });
+    res.json({ today: isoToday(), periods });
   });
 
   // ---------- Projects ----------

@@ -633,3 +633,34 @@ h2.min-sec { margin: 18px 0 8px; }
 .minutes-list { max-width: 1100px; }
 .minutes-list .voice-disc { padding: 10px 14px; margin-bottom: 10px; }
 .minutes-list .voice-disc .time { flex-basis: 96px; }
+
+/* ---------- UAT / go-live calendar ---------- */
+.ug-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.ug-filters { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.ug-filters label { display: inline-flex; gap: 5px; align-items: center; }
+.ug-grid { display: grid; grid-template-columns: minmax(140px, 220px) 1fr; row-gap: 6px; column-gap: 10px; align-items: center; }
+.ug-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--text); }
+.ug-track { position: relative; height: 26px; background: var(--badge-bg); border-radius: 6px; }
+.ug-track.ug-months { height: 20px; background: none; }
+.ug-month { position: absolute; top: 0; padding-left: 4px; text-transform: capitalize; white-space: nowrap; overflow: hidden; border-left: 1px solid var(--border); }
+.ug-sep { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--border); }
+.ug-today { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--red); z-index: 2; }
+.ug-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 5px; font-size: 11px; line-height: 20px; padding: 0 6px; color: #fff;
+  white-space: nowrap; overflow: hidden; text-decoration: none; z-index: 1; min-width: 4px; }
+.ug-bar:hover { filter: brightness(1.1); text-decoration: none; }
+.ug-bar.uat { background: var(--accent); }
+.ug-bar.live { background: var(--green); }
+.ug-bar.late { box-shadow: inset 0 0 0 2px var(--red); }
+.ug-bar.done { opacity: .4; }
+.ug-bar.cut-s { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.ug-bar.cut-e { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.ug-legend { display: flex; gap: 6px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+.ug-key { display: inline-block; width: 14px; height: 10px; border-radius: 3px; vertical-align: middle; margin-left: 8px; }
+.ug-key.uat { background: var(--accent); }
+.ug-key.live { background: var(--green); }
+.ug-key.late { box-shadow: inset 0 0 0 2px var(--red); background: var(--badge-bg); }
+.ug-key.done { background: var(--grey); opacity: .5; }
+.ug-key.today { width: 2px; background: var(--red); }
+.ug-filters .ug-key { margin-left: 0; }
+.ug-undated { margin-top: 16px; }
+.ug-undated ul { margin: 6px 0 0; padding-left: 18px; }

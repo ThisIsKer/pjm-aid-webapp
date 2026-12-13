@@ -195,6 +195,10 @@ down day by day (hours = what is left ÷ working days to the due date), so the d
 phases take all their remaining hours on the first day; items without an estimate and manual deadlines show on
 their due day. Meeting hours per day come from the synced calendar (today and the next working day).
 
+**UAT / go-live calendar** (`/uat-golive`) — `GET /api/uat-golive`: the UAT and Live phases (phase name via
+`canonicalPhase`, Jira + manual deadlines) of the active projects, drawn as bars on a 3/6/12-month timeline, one row per
+project; closed phases hidden by default, phases without dates listed below.
+
 Jira status labels in the UI: red → **Critical / Critico**, amber → **Warning / Attenzione**, green → **Ok**,
 grey → n/a.
 
