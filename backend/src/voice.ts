@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import express, { Router, type Request, type Response } from 'express';
 import { config } from './config.ts';
+import { rememberLang } from './secretary.ts';
 
 /**
  * Voice listening for the secretary. The browser captures the microphone only while listening is on, cuts the
@@ -71,7 +72,15 @@ const state = {
   draining: null as ChildProcess | null,
   /** Last start attempt: a server in error is retried at most every 30 s. */
   startedAt: 0,
+  /** When the current recording (listening on → off) began. */
+  sessionStart: 0,
 };
+
+const stopListeners: ((from: Date, to: Date) => void)[] = [];
+/** Called when listening goes off, with the recording's window (voice-day.ts summarises it). */
+export function onListeningStopped(fn: (from: Date, to: Date) => void) { stopListeners.push(fn); }
+/** Sentences still in Whisper (the last lines of a stopped recording are not written yet). */
+export const transcriptionsPending = () => state.inflight > 0;
 
 // ---------- settings ----------
 
@@ -258,7 +267,9 @@ function calendarTick(db: DatabaseSync) {
 export function setListening(db: DatabaseSync, on: boolean, reason: string | null = null, auto = false) {
   const s = getVoiceSettings(db);
   if (on && !s.enabled) throw Object.assign(new Error('Voice listening is disabled (Settings → Voice)'), { status: 400 });
+  const stopped = !on && state.listening ? new Date(state.sessionStart) : null;
   if (on && !state.listening) {
+    state.sessionStart = Date.now();
     state.lastSpeech = Date.now();
     state.autoMeeting = auto ? autoStartDue(db, s) : null;
     // starting by hand also covers the meetings due now: no automatic restart for them after a stop
@@ -272,6 +283,7 @@ export function setListening(db: DatabaseSync, on: boolean, reason: string | nul
     if (state.server === 'error') stopServer();
     startServer(s);
   } else stopServer();
+  if (stopped) for (const fn of stopListeners) { try { fn(stopped, new Date()); } catch (err) { console.error('[voice]', (err as Error).message); } }
   console.log(`[voice] listening ${on ? `on${state.autoMeeting && auto ? ` (automatic: ${state.autoMeeting.subject})` : ''}` : `off${reason ? ` (${reason})` : ''}`}`);
 }
 
@@ -464,7 +476,8 @@ export function voiceRouter(db: DatabaseSync): Router {
 
   r.post('/listen', (req, res) => {
     try {
-      const b = (req.body ?? {}) as { on?: boolean; auto?: boolean };
+      const b = (req.body ?? {}) as { on?: boolean; auto?: boolean; lang?: string };
+      rememberLang(db, b.lang);
       setListening(db, !!b.on, null, !!b.auto);
       res.json(voiceStatus(db));
     } catch (err) { fail(res, err); }

@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { SecretaryJob, VoiceSettings, VoiceStatus } from './models';
+import { I18n } from './i18n';
 
 /** Collects the microphone in blocks of 4096 samples and hands them to the page (runs on the audio thread). */
 const WORKLET = `
@@ -117,6 +118,7 @@ export function toWav16k(samples: Float32Array, rate: number): Blob {
 @Injectable({ providedIn: 'root' })
 export class VoiceService {
   private readonly http = inject(HttpClient);
+  private readonly i18n = inject(I18n);
   readonly status = signal<VoiceStatus | null>(null);
   readonly enabled = computed(() => !!this.status()?.enabled);
   readonly listening = computed(() => !!this.status()?.listening);
@@ -179,7 +181,7 @@ export class VoiceService {
     try {
       // ask for the microphone first, inside the click: the browser shows its permission prompt here
       if (!(await this.startCapture())) return;
-      this.status.set(await firstValueFrom(this.http.post<VoiceStatus>('/api/voice/listen', { on: true, auto })));
+      this.status.set(await firstValueFrom(this.http.post<VoiceStatus>('/api/voice/listen', { on: true, auto, lang: this.i18n.lang() })));
     } catch (err: any) {
       this.error.set(err?.error?.error ?? String(err));
       this.stopCapture();
@@ -195,7 +197,7 @@ export class VoiceService {
       // let the queued sentences reach Whisper before it is switched off (max 60 s)
       for (let i = 0; i < 300 && (this.sending || this.queue.length); i++) await new Promise((r) => setTimeout(r, 200));
       this.error.set(null);
-      this.status.set(await firstValueFrom(this.http.post<VoiceStatus>('/api/voice/listen', { on: false })));
+      this.status.set(await firstValueFrom(this.http.post<VoiceStatus>('/api/voice/listen', { on: false, lang: this.i18n.lang() })));
     } catch {
       /* backend down: it switches itself off after 3 minutes without heartbeats */
     } finally {

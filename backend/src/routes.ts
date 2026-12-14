@@ -14,6 +14,7 @@ import { dayPlan, weekPlan } from './today.ts';
 import { importSnapshotIfPresent } from './snapshot.ts';
 import { slug, toApi, toApiList } from './util.ts';
 import {
+  rememberLang,
   closeSecretaryItem, currentOrLastSecretaryJob, decideSecretaryProposal, recentSecretaryJobs, secretaryEvents, secretaryOnMeCount,
   secretaryOverview, secretaryRecap, secretaryRuns, startSecretary, type SecretaryMode,
 } from './secretary.ts';
@@ -551,6 +552,7 @@ export function apiRouter(db: DatabaseSync, sharepoint?: { rescan: () => void })
   r.post('/secretary/run', (req, res) => {
     const b = req.body as { mode?: string; lang?: string };
     if (!['ingest', 'recap'].includes(String(b.mode))) return res.status(400).json({ error: 'mode must be ingest or recap' });
+    rememberLang(db, b.lang);
     try {
       res.status(202).json(startSecretary(db, b.mode as SecretaryMode, b.lang === 'en' ? 'en' : 'it'));
     } catch (err) {

@@ -427,6 +427,7 @@ export function startSecretary(db: DatabaseSync, mode: SecretaryMode, lang: 'it'
     job.status = job.error ? 'error' : 'ok';
     saveJob(db, job);
     current = null;
+    setTimeout(() => drainQueue(db), 2000); // runs asked for meanwhile (automatic summaries, next-morning recap)
   });
   current = { job, child };
   saveJob(db, job);
@@ -445,4 +446,64 @@ export const recentSecretaryJobs = (db: DatabaseSync) => toApiList(db.prepare('S
 export function markInterruptedSecretaryJobs(db: DatabaseSync) {
   db.prepare(`UPDATE secretary_jobs SET status = 'error', error = 'Interrupted (backend restarted)', finished_at = datetime('now')
     WHERE status = 'running'`).run();
+}
+
+// ---------- queue: automatic runs asked for while another run is in progress ----------
+interface Queued { mode: SecretaryMode; lang: 'it' | 'en'; task?: string; key: string }
+const queue: Queued[] = [];
+
+/** Starts the run now, or after the current one (same key = asked already). Throws only when it cannot start at all. */
+export function queueSecretary(db: DatabaseSync, mode: SecretaryMode, lang: 'it' | 'en', task: string | undefined, key: string): 'started' | 'queued' | 'duplicate' {
+  if (queue.some((q) => q.key === key)) return 'duplicate';
+  if (!current) { startSecretary(db, mode, lang, task); return 'started'; }
+  queue.push({ mode, lang, task, key });
+  console.log(`[secretary] queued: ${key}`);
+  return 'queued';
+}
+
+function drainQueue(db: DatabaseSync) {
+  while (!current && queue.length) {
+    const q = queue.shift()!;
+    try { startSecretary(db, q.mode, q.lang, q.task); } catch (err) { console.error(`[secretary] queued run "${q.key}" not started:`, (err as Error).message); }
+  }
+}
+
+/** Language of the interface, remembered from the page's last request (for runs nobody asked for by hand). */
+export const appLang = (db: DatabaseSync): 'it' | 'en' =>
+  (db.prepare(`SELECT value FROM app_settings WHERE key = 'ui.lang'`).get() as { value: string } | undefined)?.value === 'en' ? 'en' : 'it';
+export function rememberLang(db: DatabaseSync, lang: unknown) {
+  if (lang !== 'it' && lang !== 'en') return;
+  db.prepare(`INSERT INTO app_settings (key, value) VALUES ('ui.lang', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(lang);
+}
+
+// ---------- next-morning recap: the previous working day's recap at the first startup of the day ----------
+const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const RECAP_NOT_BEFORE_HOUR = 6; // a PC left on overnight does not recap at midnight
+
+function previousWorkingDay(now: Date): string {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() - 1);
+  return ymd(d);
+}
+
+function checkDailyRecap(db: DatabaseSync) {
+  const now = new Date();
+  if (now.getHours() < RECAP_NOT_BEFORE_HOUR) return;
+  const target = previousWorkingDay(now);
+  if ((recapDates()[0] ?? '') >= target) return; // written already (or today's written by hand)
+  if (current?.job.mode === 'recap' || queue.some((q) => q.mode === 'recap')) return;
+  // one attempt a day: a failed run is not repeated on its own (the "Write the recap" button still works)
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  if (db.prepare(`SELECT 1 FROM secretary_jobs WHERE mode = 'recap' AND started_at >= ?
+    AND NOT (status = 'error' AND COALESCE(error, '') LIKE 'Interrupted%') LIMIT 1`).get(midnight)) return;
+  if (!agentStatus().available) return;
+  const task = `secretary recap for ${target} (the app's next-morning run, the recap of the previous working day): ingest first, `
+    + `then the recap as in references/recap.md with recap date ${target} in place of <today>; the next working day is the one after ${target}.`;
+  console.log(`[secretary] next-morning recap of ${target}: ${queueSecretary(db, 'recap', appLang(db), task, `recap ${target}`)}`);
+}
+
+export function startDailyRecapScheduler(db: DatabaseSync) {
+  const tick = () => { try { checkDailyRecap(db); } catch (err) { console.error('[secretary] next-morning recap:', (err as Error).message); } };
+  setTimeout(tick, 60_000).unref(); // let the backend settle (snapshot import, calendar) first
+  setInterval(tick, 15 * 60_000).unref();
 }

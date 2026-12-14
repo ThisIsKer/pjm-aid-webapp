@@ -3,8 +3,8 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
 import { config } from './config.ts';
-import { readDay, onLineAppended, type VoiceLine } from './voice.ts';
-import { startSecretary } from './secretary.ts';
+import { readDay, onLineAppended, onListeningStopped, transcriptionsPending, type VoiceLine } from './voice.ts';
+import { appLang, queueSecretary, startSecretary } from './secretary.ts';
 
 /**
  * The voice day: transcript lines grouped into discussions and matched with the Outlook meetings of that day
@@ -277,6 +277,11 @@ function writeContext(date: string, discussions: Discussion[]) {
 // ---------- "Riassumi" ----------
 
 export function startSummary(db: DatabaseSync, date: string, from: string, to: string, lang: 'it' | 'en') {
+  return startSecretary(db, 'summary', lang, summaryTask(db, date, from, to, lang));
+}
+
+/** The secretary request for the summary of [from, to] on `date` (window, calendar context, output file). */
+function summaryTask(db: DatabaseSync, date: string, from: string, to: string, lang: 'it' | 'en'): string {
   if (!DATE_RE.test(date) || !TIME_RE.test(from) || !TIME_RE.test(to) || from > to) {
     throw Object.assign(new Error('date, from and to (HH:MM:SS) required'), { status: 400 });
   }
@@ -296,7 +301,36 @@ export function startSummary(db: DatabaseSync, date: string, from: string, to: s
   const task = `secretary summary as in references/summary.md. Discussion of ${date}, from ${isoLocal(lineDate(date, from))} `
     + `to ${isoLocal(lineDate(date, to))} (${lines.length} transcript lines). ${calendar}${label} Output file: ${out}. `
     + `Summary language: ${lang === 'en' ? 'English' : 'Italian'}.`;
-  return startSecretary(db, 'summary', lang, task);
+  return task;
+}
+
+// ---------- automatic summaries: every discussion of a recording, when the recording stops ----------
+
+const MIN_WORDS = 30; // a few stray words (a cough taken for speech) are not worth a run
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function summarizeRecording(db: DatabaseSync, start: Date, stop: Date) {
+  // the last sentences may still be in Whisper (it is given up to 60 s after the stop)
+  await sleep(3000);
+  for (let i = 0; i < 45 && transcriptionsPending(); i++) await sleep(2000);
+  const date = isoLocal(start).slice(0, 10);
+  const from = hms(start);
+  const to = isoLocal(stop).slice(0, 10) === date ? hms(stop) : '23:59:59';
+  const lang = appLang(db);
+  // the discussions the recording touched, whole (a meeting recorded in two parts gets one summary of both)
+  for (const d of buildDay(db, date).discussions.filter((x) => x.from <= to && x.to >= from)) {
+    if (d.words < MIN_WORDS || (d.summary && d.summary.to >= d.to)) continue;
+    try {
+      const r = queueSecretary(db, 'summary', lang, summaryTask(db, date, d.from, d.to, lang), `summary ${date} ${d.from}`);
+      console.log(`[voice] summary of ${date} ${d.from}–${d.to}: ${r}`);
+    } catch (err) {
+      console.error(`[voice] summary of ${date} ${d.from} not started:`, (err as Error).message);
+    }
+  }
+}
+
+export function startAutoSummaries(db: DatabaseSync) {
+  onListeningStopped((start, stop) => { summarizeRecording(db, start, stop).catch((err) => console.error('[voice] summary:', (err as Error).message)); });
 }
 
 // ---------- API (/api/voice) ----------

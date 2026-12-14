@@ -4,13 +4,13 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import { config } from './config.ts';
 import { openDb } from './db.ts';
 import { markInterruptedJobs } from './agent.ts';
-import { markInterruptedSecretaryJobs } from './secretary.ts';
+import { markInterruptedSecretaryJobs, startDailyRecapScheduler } from './secretary.ts';
 import { exportRegistry } from './registry.ts';
 import { seedIfEmpty, syncDocTemplate } from './seed.ts';
 import { importSnapshotIfPresent } from './snapshot.ts';
 import { apiRouter } from './routes.ts';
 import { startVoiceWatchdog, voiceRouter } from './voice.ts';
-import { voiceDayRouter } from './voice-day.ts';
+import { startAutoSummaries, voiceDayRouter } from './voice-day.ts';
 import { minutesRouter } from './minutes.ts';
 import { calendarSyncRouter, importCalendarIfPresent, startCalendarScheduler } from './calendar-sync.ts';
 import { cezanneRouter } from './cezanne.ts';
@@ -78,6 +78,9 @@ const sharepoint = watchLocalSharePoint(db, () => exportRegistry(db));
 
 // Voice listening: always off at start; stops itself (and the whisper server) when the page goes quiet.
 startVoiceWatchdog(db);
+// Each recording is summarised when it stops; the previous working day's recap is written at the first startup of the day.
+startAutoSummaries(db);
+startDailyRecapScheduler(db);
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));

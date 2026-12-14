@@ -1,5 +1,8 @@
 # Recap (evening run, after ingest in the same session)
 
+Next-morning run (the app, at the first startup of the day): the prompt names the recap date — use it wherever this
+file says `<today>`; "next working day" is the one after it; the ingest window still runs to now.
+
 1. **Docwatch — mandatory, never skip it.** Docs window: `L status` (`docs window`). For each active registry project with a known folder:
    `sharepoint_search` with `query: "*"` and the project folder name, keep results under that folder modified after
    the docs window start. Confluence: `rules.json.confluenceWatch` and registry Confluence items via
