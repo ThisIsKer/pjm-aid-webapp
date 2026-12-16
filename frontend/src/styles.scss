@@ -664,3 +664,14 @@ h2.min-sec { margin: 18px 0 8px; }
 .ug-filters .ug-key { margin-left: 0; }
 .ug-undated { margin-top: 16px; }
 .ug-undated ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* Ask Claude */
+.ask-page { max-width: 900px; }
+.ask-form textarea { width: 100%; min-height: 72px; resize: vertical; font: inherit; box-sizing: border-box; }
+.ask-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.ask-bar .grow { flex: 1; }
+.ask-entry { padding: 10px 14px; margin-bottom: 10px; }
+.ask-entry.in-conv { border-left: 3px solid var(--accent); }
+.ask-q { font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; }
+.ask-entry .voice-summary .spinner { margin-right: 6px; }

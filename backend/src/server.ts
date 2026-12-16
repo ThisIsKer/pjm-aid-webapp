@@ -12,6 +12,7 @@ import { apiRouter } from './routes.ts';
 import { startVoiceWatchdog, voiceRouter } from './voice.ts';
 import { startAutoSummaries, voiceDayRouter } from './voice-day.ts';
 import { minutesRouter } from './minutes.ts';
+import { askRouter } from './ask.ts';
 import { calendarSyncRouter, importCalendarIfPresent, startCalendarScheduler } from './calendar-sync.ts';
 import { cezanneRouter } from './cezanne.ts';
 import { watchLocalSharePoint } from './localsp.ts';
@@ -92,6 +93,7 @@ app.use('/api', (req, res, next) => {
 app.use('/api/voice', voiceRouter(db));
 app.use('/api/voice', voiceDayRouter(db));
 app.use('/api/minutes', minutesRouter(db));
+app.use('/api/ask', askRouter(db));
 app.use('/api/calendar-sync', calendarSyncRouter(db));
 app.use('/api/cezanne', cezanneRouter(db));
 app.use('/api', apiRouter(db, sharepoint));

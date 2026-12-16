@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob, VoiceLabelPatch, CezanneStatus, CezanneJob, OvertimeMonth } from './models';
+import type { CompletePreview, PhaseRef, Deadline, DocRequirement, MailThread, Project, ProjectFiles, ProjectGroup, SpStatus, SyncJob, TodoTask, JiraStatus, WorklogProposal, SecretaryJob, MinuteJob, AskEntry, AskJob, VoiceLabelPatch, CezanneStatus, CezanneJob, OvertimeMonth } from './models';
 
 /** Write operations. Reads use httpResource() directly in the pages. */
 @Injectable({ providedIn: 'root' })
@@ -21,6 +21,19 @@ export class Api {
   /** Join the recording starting at `from` to the one before it (join = true), or split it off again. */
   joinVoice(date: string, from: string, join: boolean) {
     return firstValueFrom(this.http.post<unknown>('/api/voice/join', { date, from, join }));
+  }
+
+  /** "Ask": a question answered by Claude from the last `days` days of mail, recaps and meeting recaps. */
+  ask(question: string, days: number, followUp: number[]) {
+    return firstValueFrom(this.http.post<AskEntry>('/api/ask', { question, days, followUp }));
+  }
+
+  askJob() {
+    return firstValueFrom(this.http.get<AskJob | null>('/api/ask/job'));
+  }
+
+  deleteAsk(id: number) {
+    return firstValueFrom(this.http.delete<unknown>(`/api/ask/${id}`));
   }
 
   minuteJob() {

@@ -383,3 +383,12 @@ export interface UatGoLivePeriod {
   status: string | null; assignee: string | null; url: string | null; flags: string[];
 }
 export interface UatGoLiveData { today: string; periods: UatGoLivePeriod[] }
+
+/** "Ask": questions answered by Claude from mail, daily recaps and meeting recaps (backend/src/ask.ts). */
+export interface AskSources { recaps: number; meetings: number; mails: number }
+export interface AskEntry {
+  id: number; question: string; days: number; askedAt: string; finishedAt?: string; status: 'running' | 'ok' | 'error';
+  answer?: string; error?: string; costUsd?: number; sources: AskSources; truncated: boolean; followUp: number[];
+}
+export interface AskJob extends AskEntry { step: string }
+export interface AskData { history: AskEntry[]; job: AskJob | null; model: string; effort: string }

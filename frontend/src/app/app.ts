@@ -42,6 +42,7 @@ export class App {
     { path: '/projects', label: 'nav.projects' },
     { path: '/uat-golive', label: 'nav.uatGolive' },
     { path: '/secretary', label: 'nav.secretary' },
+    { path: '/ask', label: 'nav.ask' },
     { path: '/minutes', label: 'nav.minutes' },
     { path: '/mail', label: 'nav.mail' },
     { path: '/todo', label: 'nav.todo' },

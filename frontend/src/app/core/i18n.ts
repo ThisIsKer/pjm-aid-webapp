@@ -307,6 +307,16 @@ const IT: Dict = {
   'min.split': 'Separa la parte delle {t}',
   'min.step.start': 'Avvio di Claude…', 'min.step.skill': 'Avvio della skill…', 'min.step.read': 'Lettura della trascrizione…',
   'min.step.write': 'Scrittura del verbale…', 'min.step.other': 'Verbale in corso…',
+  'nav.ask': 'Chiedi a Claude', 'ask.title': 'Chiedi a Claude',
+  'ask.help': 'Domande semplici su mail, riepiloghi di fine giornata e riepiloghi/verbali delle riunioni degli ultimi giorni. Claude (modello leggero) risponde solo da questo contesto, senza leggere altro.',
+  'ask.model': 'Modello: {m} · impegno {e}', 'ask.modelHelp': 'Modello e impegno usati (variabili PJM_ASK_MODEL e PJM_ASK_EFFORT del backend).',
+  'ask.placeholder': 'es. Cosa aspetta Fedrigoni da me? Cosa si è deciso nella riunione con Mevis?',
+  'ask.send': 'Chiedi', 'ask.shortcut': 'Ctrl+Invio per inviare', 'ask.lastDays': 'Ultimi {n} giorni',
+  'ask.context': 'Contesto: {r} riepiloghi, {m} riunioni, {t} thread', 'ask.truncated': 'contesto troppo lungo: esclusi i giorni più vecchi',
+  'ask.thinking': 'Claude sta rispondendo…', 'ask.followUp': 'Prosegue la conversazione ({n} domande precedenti)',
+  'ask.newConv': 'Nuova conversazione', 'ask.history': 'Domande precedenti', 'ask.none': 'Nessuna domanda ancora.',
+  'ask.copy': 'Copia', 'ask.copied': 'Copiato', 'ask.delete': 'Elimina', 'ask.reuse': 'Richiedi',
+  'ask.meta': '{d} · ultimi {n} giorni', 'ask.inConv': 'nella conversazione',
 };
 
 const EN: Dict = {
@@ -612,6 +622,16 @@ const EN: Dict = {
   'min.split': 'Split off the part at {t}',
   'min.step.start': 'Starting Claude…', 'min.step.skill': 'Loading the skill…', 'min.step.read': 'Reading the transcript…',
   'min.step.write': 'Writing the minute…', 'min.step.other': 'Writing the minute…',
+  'nav.ask': 'Ask Claude', 'ask.title': 'Ask Claude',
+  'ask.help': 'Simple questions on mail, end-of-day recaps and meeting recaps/minutes of the last days. Claude (light model) answers only from this context, reading nothing else.',
+  'ask.model': 'Model: {m} · effort {e}', 'ask.modelHelp': 'Model and effort used (backend variables PJM_ASK_MODEL and PJM_ASK_EFFORT).',
+  'ask.placeholder': 'e.g. What is Fedrigoni waiting on from me? What was decided in the Mevis meeting?',
+  'ask.send': 'Ask', 'ask.shortcut': 'Ctrl+Enter to send', 'ask.lastDays': 'Last {n} days',
+  'ask.context': 'Context: {r} recaps, {m} meetings, {t} threads', 'ask.truncated': 'context too long: the oldest days were left out',
+  'ask.thinking': 'Claude is answering…', 'ask.followUp': 'Continues the conversation ({n} earlier questions)',
+  'ask.newConv': 'New conversation', 'ask.history': 'Earlier questions', 'ask.none': 'No questions yet.',
+  'ask.copy': 'Copy', 'ask.copied': 'Copied', 'ask.delete': 'Delete', 'ask.reuse': 'Ask again',
+  'ask.meta': '{d} · last {n} days', 'ask.inConv': 'in the conversation',
 };
 
 const DICTS: Record<Lang, Dict> = { it: IT, en: EN };
